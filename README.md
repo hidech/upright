@@ -29,14 +29,15 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
 
 ```mermaid
 flowchart LR
-  A[Scheduled time<br>launchd] --> B[Siren + voice<br>520 Hz T3 / warble]
-  B -->|type the 6-digit code| C[5 squats<br>on camera]
-  C -->|counted| D[Wait 5 min]
-  C -.->|camera fails twice| P[Plan B:<br>solve a sum]
+  A["Scheduled time (launchd)"] --> B["Siren + voice: 520 Hz T3 / warble"]
+  B -->|"type the 6-digit code"| C["5 squats on camera"]
+  C -->|"counted"| D["Wait 5 min"]
+  C -.->|"camera fails twice"| P["Plan B: solve a sum"]
   P --> D
-  D --> E{Still awake?<br>4-digit code, 60 s}
-  E -->|yes| F[Done for today<br>later alarms stay silent]
-  E -->|no answer| G[Siren again] --> C
+  D --> E{"Still awake? 4-digit code, 60 s"}
+  E -->|"yes"| F["Done for today: later alarms stay silent"]
+  E -->|"no answer"| G["Siren again"]
+  G --> C
 ```
 
 - **Siren**: alternates a 520 Hz square wave in the T3 pattern (ISO 8201) with a 200-1600 Hz warble, at full volume (unmuted), with a voice calling your name and telling you the time.
