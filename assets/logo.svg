@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>upright</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0B1024"/><stop offset="1" stop-color="#1B1640"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD166"/><stop offset="1" stop-color="#FF7A3D"/>
+    </linearGradient>
+    <clipPath id="above"><rect x="0" y="0" width="512" height="340"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#sky)"/>
+  <!-- the rising sun -->
+  <circle cx="256" cy="340" r="122" fill="url(#sun)" clip-path="url(#above)"/>
+  <!-- the alarm pulse: sound waves rising -->
+  <g fill="none" stroke="#FFD166" stroke-linecap="round" clip-path="url(#above)">
+    <path d="M100 340 A 156 156 0 0 1 412 340" stroke-width="14" opacity="0.55"/>
+    <path d="M64 340 A 192 192 0 0 1 448 340" stroke-width="12" opacity="0.28"/>
+  </g>
+  <!-- upright: the arrow that only goes up -->
+  <path d="M256 326 V 252 M 220 288 L 256 252 L 292 288" fill="none" stroke="#0B1024" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- horizon -->
+  <path d="M64 340 H 448" stroke="#FFE3B0" stroke-width="12" stroke-linecap="round"/>
+  <path d="M168 384 H 344" stroke="#FFE3B0" stroke-width="10" stroke-linecap="round" opacity="0.45"/>
+</svg>

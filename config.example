@@ -1,0 +1,22 @@
+# upright config. install.sh copies this to ~/.config/upright/config (zsh syntax).
+
+# Your name, said by the voice ("Alex, get up and move"). Empty = no name.
+NAME=""
+# Voice language: en | es
+LANGUAGE="en"
+# macOS voice (list them with: say -v '?'). Empty = system default (es: Paulina if installed).
+VOICE=""
+# Optional sentence said after the time once you typed the code, e.g. "Standup is at nine."
+MORNING_NOTE=""
+# Squats needed to stop the alarm
+SQUATS=5
+# Camera name as ffmpeg sees it (list: ffmpeg -f avfoundation -list_devices true -i "").
+# Empty = first built-in camera ("MacBook", "FaceTime", "Built-in"), never your iPhone by accident.
+CAMERA=""
+# Volume to restore at the end (0-100)
+RESTORE_VOLUME=60
+
+# Schedule (read by install.sh to write the LaunchAgent). Days: 1=Mon ... 7=Sun.
+# Several times = backup alarms: once you finish the routine, the later ones stay silent that day.
+DAYS="1 2 3 4 5"
+TIMES="07:00 07:05 07:10"
