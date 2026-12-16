@@ -4,7 +4,9 @@
 Exit codes (also written to the --result JSON):
   0 = did the N squats
   2 = did not reach N within the time limit
-  3 = camera failure (no frames, black image, ffmpeg or mediapipe error)
+  3 = HARD camera failure: no camera device (ffmpeg exits without frames), MediaPipe error, crash
+  5 = SOFT camera failure: covered / black image, camera stuck without frames (lid closed), frozen
+      (upright.sh just retries a soft failure with the siren: covering the camera is never a way out)
 Any unexpected error ends in 3, never in 0.
 """
 import argparse
@@ -27,7 +29,9 @@ WORDS = {
 }
 DONE_WORD = {"en": "... done", "es": "... listo"}
 NOT_SEEN = {"en": "I can't see you. Step back from the laptop so your whole body is visible.",
-            "es": "No te veo. Alejate un poco de la laptop, que se te vea de cuerpo entero."}
+            "es": "No te veo. Aléjate un poco de la laptop, que se te vea de cuerpo entero."}
+NO_KNEES = {"en": "I can't see your knees. Step back so your legs are visible too.",
+            "es": "No veo tus rodillas. Aléjate un poco, que se te vean las piernas."}
 
 # MediaPipe Pose landmark indices
 SHOULDER_L, SHOULDER_R, HIP_L, HIP_R, KNEE_L, KNEE_R, ANKLE_L, ANKLE_R = 11, 12, 23, 24, 25, 26, 27, 28
@@ -78,21 +82,29 @@ class Counter:
     downward) and, optionally, the 33 "world" landmarks (x, y, z in meters).
     The knee angle is 2D by default (on 6 test videos 2D was right; 3D "world" over/under-counted because
     standing reads ~150-160 degrees). It also requires the hip to drop (relative to torso length).
-    If the legs are not visible (camera too close), it counts by hip drop only, with a higher threshold.
+    Anti-cheat rules (a half squat, a hip-only bob or a tilted camera must not count):
+      - the knee (hip, knee and ankle of at least one leg) must be visible: no knee, no rep;
+      - down means knee angle < `down` (100) AND hip dropped; up again means knee angle > `up` (160);
+      - at least `min_down_s` seconds below and `min_rep_s` seconds between two reps (frame based, so
+        it works the same live and on a test video).
     """
 
-    def __init__(self, down=110.0, up=155.0, drop_min=0.20, drop_only=0.45,
-                 drop_up=0.15, vis=0.5, ref_window=60, smoothing=3):
+    def __init__(self, down=100.0, up=160.0, drop_min=0.20, drop_up=0.15, vis=0.5, ref_window=60,
+                 smoothing=3, fps=10, min_down_s=0.4, min_rep_s=1.2):
         self.down = down
         self.up = up
         self.drop_min = drop_min
-        self.drop_only = drop_only
         self.drop_up = drop_up
         self.vis = vis
         self.ref_window = ref_window
         self.smoothing = smoothing
+        self.min_down = max(1, int(round(min_down_s * fps)))
+        self.min_rep = max(1, int(round(min_rep_s * fps)))
         self.reps = 0
         self.state = "up"
+        self.n = 0                 # frames seen (with or without pose)
+        self._down_at = None       # frame where the current "down" started
+        self._last_rep_at = None   # frame of the last counted rep
         self._angles = []
         self._ref = []  # recent hip_y values for the "standing" reference
         self._torsos = []
@@ -115,6 +127,7 @@ class Counter:
 
     def update(self, lm, world=None):
         """Return True if a squat was completed on this frame."""
+        self.n += 1
         if lm is None:
             self.last = {"pose": False}
             return False
@@ -147,21 +160,24 @@ class Counter:
         torso_ref = sorted(self._torsos)[len(self._torsos) * 3 // 4]  # standing, the torso looks longer
         drop = (hip_y - min(self._ref)) / torso_ref
 
-        if ang_s is not None:
-            is_down = ang_s < self.down and drop > self.drop_min
-            is_up = ang_s > self.up and drop < self.drop_up + 0.15
-        else:  # legs out of frame: hip only
-            is_down = drop > self.drop_only
-            is_up = drop < self.drop_up
-
         new = False
-        if self.state == "up" and is_down:
-            self.state = "down"
-        elif self.state == "down" and is_up:
+        if ang_s is None:
+            # no visible knee: nothing counts (a hip-only bob or a tilted camera is not a squat)
+            pass
+        elif self.state == "up":
+            if ang_s < self.down and drop > self.drop_min:
+                self.state = "down"
+                self._down_at = self.n
+        elif ang_s > self.up and drop < self.drop_up + 0.15:
+            long_enough = self.n - self._down_at >= self.min_down
+            spaced = self._last_rep_at is None or self.n - self._last_rep_at >= self.min_rep
             self.state = "up"
-            self.reps += 1
-            new = True
-        self.last = {"pose": True, "ang": None if ang_s is None else round(ang_s, 1),
+            if long_enough and spaced:
+                self.reps += 1
+                self._last_rep_at = self.n
+                new = True
+        self.last = {"pose": True, "knees": ang_s is not None,
+                     "ang": None if ang_s is None else round(ang_s, 1),
                      "drop": round(drop, 3), "state": self.state}
         return new
 
@@ -306,17 +322,20 @@ def run(args):
             cap.close()
             res["reason"] = (f"no-frames (mode {mode}, {args.first_frame}s): "
                              f"{err or 'ffmpeg silent (stuck: permission or lid closed)'}")
-            # if ffmpeg hung (did not exit), other modes will not help: it is permission or the lid
+            # if ffmpeg hung (did not exit), other modes will not help: it is permission or the lid.
+            # That is SOFT (5): the camera exists, it just gives nothing (lid closed, covered, busy).
             if not cap.ended:
+                res["code"] = 5
                 break
         if first is None:
             return res
 
         import numpy as np
-        counter = Counter()
+        counter = Counter(fps=args.fps)
         start = time.monotonic()
         last_with_pose = start
         last_warning = start
+        last_with_knees = start
         last_frame = start
         blacks = 0
         trace = open(args.trace, "w") if args.trace else None
@@ -334,11 +353,11 @@ def run(args):
                     if args.video:
                         res.update(code=2, reason=f"end of video with {counter.reps}/{args.goal}")
                     else:
-                        res.update(code=3, reason="the camera stopped sending frames: " + " | ".join(cap.err[-3:]))
+                        res.update(code=5, reason="the camera stopped sending frames: " + " | ".join(cap.err[-3:]))
                     break
                 frame = cap.frame(timeout=0.5)
                 if frame is None and not args.video and time.monotonic() - last_frame > args.first_frame:
-                    res.update(code=3, reason=f"the camera froze (no frames for {args.first_frame}s)")
+                    res.update(code=5, reason=f"the camera froze (no frames for {args.first_frame}s)")
                     break
                 continue
             last_frame = time.monotonic()
@@ -348,7 +367,7 @@ def run(args):
             if arr.mean() < 6:
                 blacks += 1
                 if blacks >= args.fps * 10:
-                    res.update(code=3, reason="black image for 10 s (lid closed or camera covered)")
+                    res.update(code=5, reason="black image for 10 s (lid closed or camera covered)")
                     break
             else:
                 blacks = 0
@@ -365,6 +384,8 @@ def run(args):
             if u.get("pose"):
                 res["frames_with_pose"] += 1
                 last_with_pose = time.monotonic()
+                if u.get("knees"):
+                    last_with_knees = last_with_pose
             if trace:
                 trace.write(f"{ts/1000:.2f},{n},{int(bool(u.get('pose')))},{u.get('ang','')},{u.get('drop','')},"
                             f"{u.get('state','')},{counter.reps}\n")
@@ -375,9 +396,13 @@ def run(args):
                 if counter.reps >= args.goal:
                     res.update(code=0, reason=f"{counter.reps} squats")
                     break
-            if not args.video and time.monotonic() - last_with_pose > 8 and time.monotonic() - last_warning > 15:
-                voice.say(NOT_SEEN.get(args.lang, NOT_SEEN["en"]))
-                last_warning = time.monotonic()
+            if not args.video and time.monotonic() - last_warning > 15:
+                if time.monotonic() - last_with_pose > 8:
+                    voice.say(NOT_SEEN.get(args.lang, NOT_SEEN["en"]))
+                    last_warning = time.monotonic()
+                elif time.monotonic() - last_with_knees > 8:
+                    voice.say(NO_KNEES.get(args.lang, NO_KNEES["en"]))
+                    last_warning = time.monotonic()
         if trace:
             trace.close()
         res["reps"] = counter.reps

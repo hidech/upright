@@ -4,6 +4,7 @@
 // Env: UPRIGHT_PYTHON, UPRIGHT_SQUATS_PY (default: <repo>/.venv/bin/python and <repo>/squats.py,
 //      where <repo> is two levels above the .app), UPRIGHT_T_PERMISSION (seconds, default 90).
 // Writes RESULT.json (code 4 = permission denied / not answered) and RESULT.json.pid
+// --status-only: only report the camera permission (code 0 authorized, 4 otherwise) without asking for it.
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #include <spawn.h>
@@ -47,8 +48,17 @@ int main(int argc, char **argv) {
     char *e = getenv("UPRIGHT_T_PERMISSION"); if (e) wait_s = atoi(e);
     AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
     NSString *state = status_name(st);
-    BOOL uses_video = NO;
-    for (int i = 2; i < argc; i++) if (strcmp(argv[i], "--video") == 0) uses_video = YES;
+    BOOL uses_video = NO, status_only = NO;
+    for (int i = 2; i < argc; i++) {
+      if (strcmp(argv[i], "--video") == 0) uses_video = YES;
+      if (strcmp(argv[i], "--status-only") == 0) status_only = YES;
+    }
+    if (status_only) {
+      fprintf(stderr, "camera permission: %s\n", state.UTF8String);
+      write_result(res, st == AVAuthorizationStatusAuthorized ? 0 : 4,
+                   [NSString stringWithFormat:@"camera permission: %@", state]);
+      return st == AVAuthorizationStatusAuthorized ? 0 : 4;
+    }
     if (!uses_video && st == AVAuthorizationStatusNotDetermined) {
       dispatch_semaphore_t sem = dispatch_semaphore_create(0);
       [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL ok) {

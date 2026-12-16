@@ -22,10 +22,13 @@ y un "¿sigues despierto?" 5 minutos después. Todo local: no graba ni sube nada
 
 1. **Sirena + voz**: alterna una onda cuadrada de 520 Hz en patrón T3 (ISO 8201) con un barrido de 200-1600 Hz, a volumen máximo, y una voz que dice tu nombre y la hora.
 2. **Código** de 6 dígitos en pantalla: la sirena sigue hasta que lo escribes.
-3. **5 sentadillas** frente a la cámara (MediaPipe Pose). Cuenta solo si la rodilla baja de 110 grados **y** la cadera baja, y luego vuelves a pararte.
-4. **Plan B**: si la cámara falla dos veces, resuelves una suma. Un tope de 30 min siempre termina la alarma.
-5. **"¿Sigues despierto?"** a los 5 min (código de 4 dígitos, 60 s). Si no respondes: sirena y otra vez las sentadillas.
-6. **Alarmas de respaldo**: programa 7:00, 7:05 y 7:10; cuando terminas, las siguientes de ese día no suenan.
+3. **5 sentadillas** frente a la cámara (MediaPipe Pose). Cuenta solo si **se ve una rodilla**, baja de **100 grados** mientras la cadera baja, y vuelves a pararte por encima de **160 grados**, con un tiempo mínimo abajo (0,4 s) y entre repeticiones (1,2 s). Media sentadilla, mover solo la cadera con las piernas fuera de cuadro o inclinar la cámara no cuentan. Si te ve pero no ve tus rodillas, la voz te pide alejarte.
+4. **Sin salida fácil**: tapar la cámara, cerrar la tapa, salir del cuadro o ignorar el aviso de permiso **no** cuenta como falla de cámara: vuelve la sirena un minuto y lo intenta otra vez, hasta el tope de 30 min.
+5. **Plan B (a propósito más difícil que las sentadillas)**: solo si la cámara de verdad no puede funcionar (no hay cámara, permiso **denegado**, MediaPipe roto: 2 fallas duras) o tras 4 intentos en que te vio pero no contó tus sentadillas. La sirena sigue mientras escribes un código nuevo de 8 dígitos cada minuto, `PLAN_B_MINUTES` (10) veces seguidas; si fallas uno, se reinicia la cuenta. 5 sentadillas son ~30 s; el plan B son 10 min de sirena.
+6. **"¿Sigues despierto?"** a los 5 min (código de 4 dígitos, 60 s). Si no respondes: sirena y otra vez las sentadillas.
+7. **Alarmas de respaldo**: programa 7:00, 7:05 y 7:10; cuando terminas, las siguientes de ese día no suenan.
+8. **Despierta la Mac**: `install.sh` programa `pmset repeat wakeorpoweron` 2 min antes de la primera alarma (pide tu contraseña) y mientras suena corre `caffeinate` para que la Mac y la pantalla no se duerman.
+9. **Deja todo como estaba**: restaura el volumen y el silencio que tenías. Si la salida son audífonos o Bluetooth, cambia a los parlantes internos mientras suena (requiere `brew install switchaudio-osx`; sin eso solo lo anota en el log) y al final vuelve a la salida anterior.
 
 ## Instalación
 
@@ -37,7 +40,10 @@ git clone https://github.com/isjunrod/upright && cd upright
 ```
 
 Luego edita `~/.config/upright/config`: pon `LANGUAGE="es"`, tu nombre (`NAME`), una frase opcional (`MORNING_NOTE`, p. ej. "Hoy toca gimnasio") y los horarios (`DAYS`, `TIMES`). Después corre `./install.sh --schedule`.
-Pruébala antes de confiar en ella: `zsh upright.sh 120` (**va a sonar**, tope de 120 s). La primera vez pide permiso de cámara.
+**Da el permiso de cámara hoy, no a las 7 a. m.:** corre `scripts/camera_test.sh` (en silencio: sin sirena ni voz). macOS pregunta si "Upright Squats" puede usar la cámara: pulsa **Permitir** y haz 2 sentadillas. Volver a correr `./install.sh` no recompila la app de cámara si no cambió, así que el permiso se mantiene.
+Pruébala completa antes de confiar en ella: `zsh upright.sh 120` (**va a sonar**, tope de 120 s).
+
+Despertar programado: `./install.sh --wake` (o directamente `sudo pmset repeat wakeorpoweron MTWRF 06:58:00` con tu hora menos 2 min). `pmset` guarda un solo despertar repetido para toda la Mac: reemplaza cualquier otro. Para quitarlo: `sudo pmset repeat cancel`.
 
 Pruebas silenciosas (sin sonido, sin cámara, sin ventanas): `tests/e2e.sh`.
 
@@ -52,7 +58,7 @@ Lo que **no** se sabe: no encontramos ningún estudio que mida si las tareas par
 
 ## Límites
 
-- Solo macOS. La Mac tiene que estar despierta a la hora de la alarma (enchufada y sin reposo, o con `pmset`).
+- Solo macOS. La Mac tiene que despertar: usa `./install.sh --wake` y déjala enchufada. Con la **tapa cerrada** puede despertar sin pantalla y la cámara no ve nada (cuenta como tapada: la sirena sigue). Déjala lejos de la cama y con la tapa abierta.
 - Se puede forzar el cierre: es un compromiso contigo, no una cárcel.
 
 ## Licencia

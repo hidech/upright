@@ -10,10 +10,14 @@ VOICE=""
 MORNING_NOTE=""
 # Squats needed to stop the alarm
 SQUATS=5
+# Plan B (only when the camera really cannot work: no camera, permission denied): the siren keeps going
+# and you type one new code per minute, this many minutes in a row. Keep it longer than the squats.
+PLAN_B_MINUTES=10
 # Camera name as ffmpeg sees it (list: ffmpeg -f avfoundation -list_devices true -i "").
 # Empty = first built-in camera ("MacBook", "FaceTime", "Built-in"), never your iPhone by accident.
 CAMERA=""
-# Volume to restore at the end (0-100)
+# Volume to restore at the end (0-100) ONLY if the previous volume could not be read
+# (normally upright puts back exactly the volume and mute state you had before it rang)
 RESTORE_VOLUME=60
 
 # Schedule (read by install.sh to write the LaunchAgent). Days: 1=Mon ... 7=Sun.

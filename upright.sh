@@ -4,7 +4,11 @@
 # Stages (total cap: UPRIGHT_TOTAL seconds, default 1800):
 #   1) siren + voice until you type the 6-digit code shown on screen
 #   2) N squats in front of the camera (counted with MediaPipe Pose). If you fail: 60 s of siren and
-#      retry. 2 camera failures or 4 attempts without success -> plan B: solve a sum on screen.
+#      retry. Covering the camera, leaving the frame or ignoring the permission prompt is NOT a way out:
+#      it just retries with the siren. Plan B only when the camera really cannot work (no camera
+#      device, permission denied, MediaPipe broken: 2 hard failures) or after 4 attempts in which you
+#      were seen but the counter did not reach N. Plan B is harder than the squats on purpose: the
+#      siren keeps going while you type PLAN_B_MINUTES codes, one per minute (a missed one restarts).
 #   3) after UPRIGHT_T_AWAKE seconds: "Still awake?" (4-digit code, 60 s). No answer -> siren + voice
 #      and the squat stage runs again once.
 # When finished it writes today's date to $STATE/done, so the next scheduled alarms today stay silent.
@@ -12,6 +16,7 @@
 # Config: ~/.config/upright/config (see config.example). Test hooks (nothing rings, no camera, no dialogs):
 #   UPRIGHT_SILENT=1  UPRIGHT_STATE=<dir>  UPRIGHT_FAKE_CAM=<video>  UPRIGHT_FAKE_DIALOG=<answers file>
 #   (answers file: one line per dialog: CODE | NONE | any other text)
+#   UPRIGHT_PLANB_CODES / UPRIGHT_T_PLANB_EVERY shorten plan B in tests.
 emulate -L zsh
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 R=${0:A:h}                                         # repo (programs, sounds, app)
@@ -23,12 +28,16 @@ LANGUAGE=${LANGUAGE:-en}                            # en | es
 VOICE=${VOICE:-}                                    # macOS voice (say -v '?'); empty = system default
 MORNING_NOTE=${MORNING_NOTE:-}                      # optional line after the time, e.g. "Standup at nine."
 SQUATS=${SQUATS:-5}
+PLAN_B_MINUTES=${PLAN_B_MINUTES:-10}
 
 D=${UPRIGHT_STATE:-$HOME/.local/state/upright}; mkdir -p $D   # state: done, pid, ok, log.txt
 TODAY=$(date +%F)
 [[ "$(cat $D/done 2>/dev/null)" == $TODAY ]] && exit 0
-if [[ -f $D/pid ]] && kill -0 $(cat $D/pid) 2>/dev/null; then exit 0; fi
+# another run alive? (check it really is upright: after a kill -9 the pid may belong to something else)
+OLD=$(cat $D/pid 2>/dev/null)
+if [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && [[ "$(ps -p $OLD -o command= 2>/dev/null)" == *upright.sh* ]]; then exit 0; fi
 echo $$ > $D/pid
+MAIN=$$
 
 S_WARBLE=$R/sounds/siren-warble.wav
 S_T3=$R/sounds/siren-t3.wav          # 520 Hz square wave, T3 pattern (ISO 8201)
@@ -43,6 +52,10 @@ T_AWAKE=${UPRIGHT_T_AWAKE:-300}       # wait before "Still awake?"
 T_ANSWER=${UPRIGHT_T_ANSWER:-60}      # seconds to answer "Still awake?"
 T_PERMISSION=${UPRIGHT_T_PERMISSION:-90}  # wait for the camera permission prompt (first run)
 END=$((SECONDS+${UPRIGHT_TOTAL:-${1:-1800}}))
+# dialogs left on screen by a run that was killed (kill -9 skips the cleanup): close them
+for p in $(cat $D/dialogs 2>/dev/null); do
+  [[ "$(ps -p $p -o comm= 2>/dev/null)" == *osascript* ]] && kill $p 2>/dev/null
+done
 : > $D/dialogs
 
 # ---------------------------------------------------------------- strings
@@ -58,8 +71,10 @@ if [[ $LANGUAGE == es ]]; then
   L_WELL_DONE="Bien hecho."
   L_RETRY="No conté tus $SQUATS sentadillas. Vuelve la sirena un minuto y lo intentamos otra vez."
   L_AGAIN="Otra vez: frente a la cámara, de cuerpo entero, $SQUATS sentadillas."
-  L_PLANB_SAY="No pude usar la cámara. Resuelve la suma de la pantalla."
-  L_PLANB_DLG="No pude usar la cámara.\n\nResuelve esta suma:\n\n"
+  L_PLANB_SAY="No pude usar la cámara. Plan B: la sirena sigue $PLAN_B_MINUTES minutos y cada minuto escribes un código nuevo. Si fallas uno, se reinicia."
+  L_PLANB_DLG="PLAN B (sin cámara)\n\nCódigo NNN de $PLAN_B_MINUTES. Si no lo escribes a tiempo, vuelves a empezar.\n\n"
+  L_COVERED="No veo nada por la cámara. Destápala o abre la tapa. Esto no apaga la alarma."
+  L_DENIED_HINT="Para usar la cámara: Configuración del Sistema, Privacidad, Cámara, activa Upright Squats."
   L_AWAKE_SAY="¿Sigues despierto${NAME:+, $NAME}? Escribe el código de la pantalla."
   L_AWAKE_DLG="¿SIGUES DESPIERTO?\n\nEscribe este código:\n\n"
   L_SLEPT="Te volviste a dormir. Párate frente a la cámara y haz $SQUATS sentadillas."
@@ -80,8 +95,10 @@ else
   L_WELL_DONE="Well done."
   L_RETRY="I did not count $SQUATS squats. The siren comes back for a minute, then we try again."
   L_AGAIN="Again: in front of the camera, full body, $SQUATS squats."
-  L_PLANB_SAY="I could not use the camera. Solve the sum on the screen."
-  L_PLANB_DLG="I could not use the camera.\n\nSolve this sum:\n\n"
+  L_PLANB_SAY="I could not use the camera. Plan B: the siren keeps going for $PLAN_B_MINUTES minutes and every minute you type a new code. Miss one and it starts over."
+  L_PLANB_DLG="PLAN B (no camera)\n\nCode NNN of $PLAN_B_MINUTES. Miss it and you start over.\n\n"
+  L_COVERED="I can't see anything through the camera. Uncover it or open the lid. That does not stop the alarm."
+  L_DENIED_HINT="To use the camera: System Settings, Privacy, Camera, turn on Upright Squats."
   L_AWAKE_SAY="Still awake${NAME:+, $NAME}? Type the code on the screen."
   L_AWAKE_DLG="STILL AWAKE?\n\nType this code:\n\n"
   L_SLEPT="You fell asleep again. Stand in front of the camera and do $SQUATS squats."
@@ -99,6 +116,40 @@ log() { print -r -- "$(date '+%F %T') $*" >> $LOG; [[ $SIL == 1 ]] && print -r -
 vol() {
   if [[ $SIL == 1 ]]; then print "[silent] volume $1"; return; fi
   osascript -e "set volume without output muted" -e "set volume output volume $1"
+}
+# remember the volume (and mute) you had, to put it back at the end
+save_volume() {
+  if [[ $SIL == 1 ]]; then PREV_VOL=; PREV_MUTED=; return; fi
+  PREV_VOL=$(osascript -e 'output volume of (get volume settings)' 2>/dev/null)
+  PREV_MUTED=$(osascript -e 'output muted of (get volume settings)' 2>/dev/null)
+  [[ $PREV_VOL == <0-100> ]] || PREV_VOL=
+  log "volume before: ${PREV_VOL:-unknown} (muted: ${PREV_MUTED:-unknown})"
+}
+restore_volume() {
+  local v=${PREV_VOL:-${RESTORE_VOLUME:-60}}
+  if [[ $SIL == 1 ]]; then print "[silent] volume $v (restore)"; return; fi
+  osascript -e "set volume output volume $v" 2>/dev/null
+  [[ $PREV_MUTED == true ]] && osascript -e "set volume with output muted" 2>/dev/null
+}
+# headphones / Bluetooth would make the siren silent in the room: switch to the built-in speakers
+# if SwitchAudioSource (brew install switchaudio-osx) is installed; otherwise only log a warning.
+PREV_OUT=
+force_speakers() {
+  [[ $SIL == 1 ]] && return
+  if command -v SwitchAudioSource >/dev/null; then
+    local cur=$(SwitchAudioSource -c -t output 2>/dev/null)
+    local int=$(SwitchAudioSource -a -t output 2>/dev/null | grep -i -E 'speakers|built-in|altavoces|bocinas|parlantes' | head -1)
+    if [[ -n $int && $cur != $int ]]; then
+      SwitchAudioSource -t output -s "$int" >/dev/null 2>&1 && PREV_OUT=$cur
+      log "audio output: '$cur' -> '$int' (forced to the built-in speakers)"
+    fi
+  else
+    local out=$(system_profiler SPAudioDataType 2>/dev/null | grep -A8 'Default Output Device: Yes' | grep -E 'Transport' | head -1)
+    [[ -n $out && $out != *Built-in* ]] && log "WARNING: the audio output is not the built-in speakers ($out). Install SwitchAudioSource to force them."
+  fi
+}
+restore_output() {
+  [[ -n $PREV_OUT ]] && SwitchAudioSource -t output -s "$PREV_OUT" >/dev/null 2>&1
 }
 siren() {
   NSIR=$((NSIR+1))
@@ -124,7 +175,14 @@ dialog() {
     return
   fi
   local f=$D/answer.$$.$RANDOM
-  osascript -e "display dialog \"$1\" default answer \"\" with title \"$2\" buttons {\"OK\"} default button 1 giving up after $3" -e 'text returned of result' > $f 2>/dev/null &
+  # text goes in as arguments, never pasted into the AppleScript source (a quote in NAME cannot break it)
+  local nl=$'\n'
+  osascript - "${1//\\n/$nl}" "$2" "$3" > $f 2>/dev/null <<'AS' &
+on run argv
+  set r to display dialog (item 1 of argv) default answer "" with title (item 2 of argv) buttons {"OK"} default button 1 giving up after ((item 3 of argv) as integer)
+  return text returned of r
+end run
+AS
   local p=$!
   print $p >> $D/dialogs
   wait $p
@@ -142,12 +200,13 @@ siren_for() {
   done
 }
 
-# run the squat counter; sets RC (0 ok, 2 not enough squats, 3 camera, 4 permission) and REASON
+# run the squat counter; sets RC and REASON. RC: 0 ok, 2 not enough squats, 3 hard camera failure,
+# 4 permission, 5 soft camera failure (covered, black, stuck), 6 no time left for an attempt
 run_camera() {
   local res=$D/squats.json lim=$T_SQUATS q=$(left)
   rm -f $res $res.pid $res.tmp
   (( lim > q-5 )) && lim=$((q-5))
-  if (( lim < 10 )); then RC=3; REASON="out of time"; return; fi
+  if (( lim < 10 )); then RC=6; REASON="out of time"; return; fi
   local args=(--goal $SQUATS --limit $lim --lang $LANGUAGE)
   [[ $SIL == 1 ]] && args+=(--silent)
   [[ -n $VOICE ]] && args+=(--voice $VOICE)
@@ -179,29 +238,46 @@ run_camera() {
   RC=$(plutil -extract code raw -o - $res 2>/dev/null)
   REASON=$(plutil -extract reason raw -o - $res 2>/dev/null)
   WITH_POSE=$(plutil -extract frames_with_pose raw -o - $res 2>/dev/null)
-  case "$RC" in 0|2|3|4) ;; *) REASON="unreadable result: $(head -c 200 $res)"; RC=3;; esac
+  case "$RC" in 0|2|3|4|5) ;; *) REASON="unreadable result: $(head -c 200 $res)"; RC=3;; esac
   REASON="$REASON [$used]"
 }
 
-# plan B: a sum on screen (so you are never stuck when the camera fails)
+# plan B (the camera really cannot work): harder than the squats on purpose, so it is never the easy way
+# out. The siren keeps going; every T_PLANB_EVERY seconds a new 8-digit code must be typed, PLANB_CODES
+# times in a row (default: 10 codes = 10 minutes). A missed or wrong code restarts the count.
 plan_b() {
-  vol 70
+  local need=${UPRIGHT_PLANB_CODES:-$PLAN_B_MINUTES} every=${UPRIGHT_T_PLANB_EVERY:-60} streak=0
+  log "plan B: $need codes in a row, one every $every s"
+  vol 100
   speak "$L_PLANB_SAY"
   while (( SECONDS < END )); do
-    local a=$(rand 21 79) b=$(rand 21 79)
-    local c=$((a+b)) t=$(( $(left) < 120 ? $(left) : 120 ))
+    local slot=$((SECONDS+every)) c=$(rand 10000000 99999999) t=$every
+    (( t > $(left) )) && t=$(left)
     (( t < 1 )) && break
-    local r=$(dialog "$L_PLANB_DLG$a + $b = ?" "$T_PLANB" $t $c)
-    if [[ $r == $c ]]; then log "plan B solved ($a+$b)"; return 0; fi
-    log "plan B: answer '$r' (right: $c)"
-    vol 100; siren
+    local txt=${L_PLANB_DLG/NNN/$((streak+1))}
+    dialog "$txt$c" "$T_PLANB" $t $c > $D/planb.answer &
+    local dp=$!
+    while kill -0 $dp 2>/dev/null; do vol 100; siren; done   # siren while the dialog is open
+    wait $dp 2>/dev/null
+    local r=$(cat $D/planb.answer 2>/dev/null); rm -f $D/planb.answer
+    if [[ $r == $c ]]; then
+      streak=$((streak+1)); log "plan B: code $streak/$need ok"
+      (( streak >= need )) && { log "plan B solved"; return 0; }
+      while (( SECONDS < slot && SECONDS < END )); do vol 100; siren; done  # no skipping ahead
+    else
+      (( streak > 0 )) && speak "$L_PLANB_SAY"
+      log "plan B: answer '$r' (right: $c), count restarts"; streak=0
+    fi
   done
   return 1
 }
 
-# squat stage: 0 if done (or plan B solved), 1 if the total time ran out
+# squat stage: 0 if done (or plan B solved), 1 if the total time ran out.
+# Soft failures (covered/black camera, nobody in frame, permission prompt ignored) only retry with the
+# siren. Hard failures (no camera device, permission denied, MediaPipe broken): 2 -> plan B.
+# 4 attempts in which you were seen but not counted (the counter may not suit you) -> plan B too.
 squat_stage() {
-  local cam_fails=0 tries=0
+  local hard=0 seen=0 tries=0
   vol 80
   while (( SECONDS < END )); do
     tries=$((tries+1))
@@ -209,13 +285,17 @@ squat_stage() {
     log "squats attempt $tries: rc=$RC $REASON"
     case $RC in
       0) speak "$L_WELL_DONE"; return 0;;
-      2) if (( ${WITH_POSE:-0} < 20 )); then cam_fails=$((cam_fails+1)); log "the camera did not see you (camera failure #$cam_fails)"; fi;;
-      4) cam_fails=$((cam_fails+1))
-         [[ $REASON == *denied* || $REASON == *restricted* ]] && cam_fails=2;;
-      *) cam_fails=$((cam_fails+1));;
+      6) break;;   # the total cap is about to end: not a camera failure
+      2) if (( ${WITH_POSE:-0} >= 20 )); then seen=$((seen+1)); log "seen but not enough squats (#$seen)"
+         else log "nobody in front of the camera: retry (not a camera failure)"; fi;;
+      4) if [[ $REASON == *denied* || $REASON == *restricted* ]]; then hard=$((hard+2)); log "camera permission denied: hard failure"
+         else log "permission prompt not answered: retry"; fi;;
+      5) log "camera covered / no image: retry (not a way out)"; speak "$L_COVERED";;
+      *) hard=$((hard+1)); log "hard camera failure #$hard";;
     esac
-    if (( cam_fails >= 2 || tries >= 4 )); then
-      log "plan B (camera failures=$cam_fails, attempts=$tries)"
+    if (( hard >= 2 || seen >= 4 )); then
+      log "plan B (hard camera failures=$hard, attempts seen=$seen, attempts=$tries)"
+      [[ $RC == 4 ]] && speak "$L_DENIED_HINT"
       plan_b; return $?
     fi
     (( SECONDS >= END )) && break
@@ -254,7 +334,8 @@ cleanup() {
   done
   p=$(cat $D/squats.json.pid 2>/dev/null)
   [[ -n $p && "$(ps -p $p -o comm= 2>/dev/null)" == *UprightSquats* ]] && kill -TERM $p 2>/dev/null
-  vol ${RESTORE_VOLUME:-60}
+  restore_volume
+  restore_output
   rm -f $D/pid
 }
 trap cleanup EXIT
@@ -262,9 +343,13 @@ trap 'cleanup; exit 1' INT TERM HUP
 
 # ---------------- stage 1: siren + 6-digit code
 log "start (pid $$)"
+# keep the Mac (and the screen) awake while the alarm runs, even if it was woken by pmset
+[[ $SIL != 1 ]] && caffeinate -disu -w $$ &>/dev/null &
+save_volume
+force_speakers
 CODE=$(rand 100000 999999)
 echo 0 > $D/ok
-( while [[ "$(cat $D/ok)" == 0 ]]; do
+( while [[ "$(cat $D/ok)" == 0 ]] && kill -0 $MAIN 2>/dev/null; do   # stops if upright dies (kill -9)
     R1=$(dialog "$L_WAKE_DLG$CODE" "$T_ALARM" 120 $CODE)
     [[ $R1 == $CODE ]] && echo 1 > $D/ok
   done ) &

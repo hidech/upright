@@ -29,8 +29,8 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
 
 ```
  launchd (7:00) ─► SIREN + VOICE ──type the 6-digit code──► 5 SQUATS ON CAMERA ──counted──► wait 5 min
-                   520 Hz T3 / warble                         │ camera fails twice                │
-                                                              └──► PLAN B: solve a sum ──────────►│
+                   520 Hz T3 / warble                         │ no camera / permission denied     │
+                                                              └──► PLAN B: 10 codes, 1 per minute ►│
                                                                                                   ▼
             done for today ◄──── yes ──── "STILL AWAKE?" (4-digit code, 60 s) ── no answer ──► siren, squats again
             (later alarms stay silent)
@@ -38,8 +38,11 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
 
 - **Siren**: alternates a 520 Hz square wave in the T3 pattern (ISO 8201) with a 200-1600 Hz warble, at full volume (unmuted), with a voice calling your name and telling you the time.
 - **Code**: a random 6-digit code in a dialog. The siren keeps going until you type it.
-- **Squats**: a tiny ad-hoc-signed helper app asks for camera permission once, then MediaPipe Pose tracks hips, knees and ankles. A rep counts only when the knee bends below 110 degrees **and** the hip drops, then you stand back up. Half squats, lifting one leg or a single noisy frame don't count.
-- **Never stuck**: if the camera fails twice (lid closed, permission denied), you solve a sum instead. A hard cap (30 min) always ends the alarm.
+- **Squats**: a tiny ad-hoc-signed helper app asks for camera permission once, then MediaPipe Pose tracks hips, knees and ankles. A rep counts only when **a knee is visible**, it bends below **100 degrees** while the hip drops, and you stand back up above **160 degrees**, with a minimum time down (0.4 s) and between reps (1.2 s). Half squats, a hip-only bob with the legs out of frame, tilting the camera, lifting one leg or a single noisy frame don't count. If it sees you but not your knees, the voice tells you to step back.
+- **No cheap way out**: covering the camera, closing the lid, leaving the frame or ignoring the permission prompt is **not** a camera failure: the siren comes back for a minute and it tries again, until the 30-minute cap.
+- **Plan B (harder than squats on purpose)**: only when the camera really can't work (no camera device, permission **denied**, MediaPipe broken: 2 hard failures), or after 4 attempts in which it saw you but did not count your squats. The siren keeps going while you type a new 8-digit code every minute, `PLAN_B_MINUTES` (10) times in a row; miss one and the count restarts. Five squats take ~30 seconds; plan B takes 10 minutes of siren.
+- **Wakes a sleeping Mac**: `install.sh` sets `pmset repeat wakeorpoweron` 2 minutes before your first alarm (asks for your password), and while ringing upright runs `caffeinate` so the Mac and the screen stay awake.
+- **Puts things back**: restores the exact volume and mute state you had. If the output is headphones or Bluetooth it switches to the built-in speakers while ringing (needs `brew install switchaudio-osx`; without it, it only logs a warning) and switches back at the end.
 - **Backup alarms**: schedule 7:00, 7:05 and 7:10. Once you finish the routine, the later ones stay silent that day.
 
 ## Quickstart
@@ -52,12 +55,17 @@ git clone https://github.com/isjunrod/upright && cd upright
 ```
 
 Then edit `~/.config/upright/config` (your name, language, voice, times) and re-run `./install.sh --schedule`.
-Try it once before trusting it: `zsh upright.sh 120` (it **will** ring, capped at 120 s). The first run asks for camera permission.
+
+**Give it the camera permission tonight, not at 7 a.m.:** run `scripts/camera_test.sh` (silent: no siren, no voice). macOS asks "Upright Squats would like to access the camera": click **Allow**, then do 2 squats. Re-running `./install.sh` does not rebuild the camera app unless its sources changed, so the permission stays valid.
+Try the whole thing once before trusting it: `zsh upright.sh 120` (it **will** ring, capped at 120 s).
 
 ```bash
 ./install.sh --no-schedule      # install without loading the LaunchAgent
+./install.sh --wake             # only (re)set the daily wake: sudo pmset repeat wakeorpoweron MTWRF 06:58:00
 ./uninstall.sh                  # remove the schedule (keeps your config and log)
 ```
+
+`pmset` keeps a single repeating wake for the whole Mac: `--wake` replaces any other `pmset repeat` you had. Undo it with `sudo pmset repeat cancel`.
 
 ### Config
 
@@ -68,6 +76,8 @@ Try it once before trusting it: `zsh upright.sh 120` (it **will** ring, capped a
 | `VOICE` | system default | Any `say -v '?'` voice (Spanish defaults to Paulina if installed) |
 | `MORNING_NOTE` | empty | A sentence said after the time, e.g. "Standup is at nine." |
 | `SQUATS` | `5` | Squats needed |
+| `PLAN_B_MINUTES` | `10` | Plan B length: one code per minute, this many in a row |
+| `RESTORE_VOLUME` | `60` | Volume at the end only if the previous one could not be read |
 | `CAMERA` | built-in | Camera name as ffmpeg sees it; never picks an iPhone Continuity Camera by accident |
 | `DAYS` / `TIMES` | `1 2 3 4 5` / `07:00 07:05 07:10` | Schedule (1 = Monday) |
 
@@ -77,13 +87,14 @@ Log: `~/.local/state/upright/log.txt` (when you typed the code, each squat attem
 
 ```bash
 .venv/bin/python -m pytest -q tests/      # squat counter on synthetic poses (no camera)
-tests/e2e.sh                              # 9 end-to-end scenarios, fully SILENT
+tests/e2e.sh                              # 13 end-to-end scenarios, fully SILENT
 ```
 
 The end-to-end suite never makes a sound, never opens the camera and never shows a dialog: a CC BY-SA video stands in for the camera
 (["Squat and Frontal Raise", Taco fleur, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Squat_and_Frontal_Raise.webm), downloaded by `tests/fetch_videos.sh`, not redistributed),
-and a file of scripted answers stands in for the dialogs. It covers: happy path, broken camera -> plan B, standing without squatting,
-falling back asleep, never typing the code, already done today, a second instance, the no-app fallback and the global time cap.
+and a file of scripted answers stands in for the dialogs. It covers: happy path, no camera -> plan B, standing without squatting -> plan B with a missed code that restarts the count,
+falling back asleep (in Spanish, with quotes in the name), never typing the code, already done today, a second instance, a stale pid reused by another process,
+the no-app fallback, the global time cap, a covered camera and an empty room (both retry and never reach plan B) and a `kill -9` (no orphan dialogs).
 
 ## The science (and its limits)
 
@@ -104,13 +115,13 @@ What we **don't** know, honestly:
 ## Limitations
 
 - **macOS only** (launchd, `say`, `afplay`, AppleScript dialogs, AVFoundation).
-- **The Mac has to be awake.** If it is asleep at alarm time, launchd runs the job only when it wakes. Keep it plugged in with sleep disabled, or schedule a wake with `pmset`. Put it across the room so stopping it means getting up.
+- **The Mac has to wake up.** launchd runs a missed job when the Mac wakes, so `install.sh --wake` schedules a `pmset` wake 2 minutes earlier. Keep it plugged in. With the **lid closed** a MacBook may only do a dark wake and the camera sees nothing (that counts as covered: the siren keeps going). Put it across the room, lid open, so stopping it means getting up.
 - **Anyone can force-quit it** (or hold the power button). It is a commitment device, not a prison.
 - The squat counter was tuned on a handful of public videos and synthetic poses; unusual camera angles may need a step back so your whole body is visible.
 
 ## Roadmap
 
-- [ ] Wake the Mac automatically (`pmset repeat`) from the config
+- [x] Wake the Mac automatically (`pmset repeat`) from the config
 - [ ] Morning music after the code (melodic sounds may help with inertia; the evidence is weak)
 - [ ] More languages for the voice lines
 - [ ] Optional streak and wake-time chart from the log

@@ -71,10 +71,62 @@ def test_single_noisy_frame_does_not_count():
     assert c.reps == 0
 
 
-def test_legs_out_of_frame_counts_by_hip():
+def test_legs_out_of_frame_does_not_count():
+    # knees not visible (camera too close / tilted / only the torso in frame): a hip bob is not a squat
     c = Counter()
     sequence(c, rep(lowest=50) * 5, legs_vis=0.1)
+    assert c.reps == 0, c.reps
+
+
+def test_half_squat_at_105_does_not_count():
+    # 105 degrees used to count (old threshold 110); now the knee must go below 100
+    c = Counter()
+    sequence(c, rep(lowest=105) * 5)
+    assert c.reps == 0, c.reps
+
+
+def test_squat_to_95_counts():
+    c = Counter()
+    sequence(c, rep(lowest=95, steps=14) * 5)
     assert c.reps == 5, c.reps
+
+
+def test_must_stand_up_above_160():
+    # going back up only to 150 (never straightening the legs) does not close the rep
+    dip = [150 - 80 * i / 8 for i in range(9)]  # 150 -> 70
+    c = Counter()
+    sequence(c, [175] * 5 + (dip + dip[::-1] + [150] * 5) * 5)
+    assert c.reps == 0, c.reps
+
+
+def test_too_fast_reps_do_not_count():
+    # a bounce: down and up again in 2 frames (0.2 s at 10 fps) is filtered by the minimum time
+    c = Counter()
+    sequence(c, ([175] * 4 + [60, 60, 60] + [175] * 4) * 5)
+    assert c.reps == 0, c.reps
+
+
+def test_minimum_time_between_reps():
+    # 5 real-looking dips but only 0.6 s apart: at most every other one can count
+    c = Counter(min_down_s=0.1, min_rep_s=1.2)
+    sequence(c, ([170] * 3 + [60] * 3) * 10)
+    assert 0 < c.reps <= 5, c.reps
+
+
+def test_tilted_camera_counts_like_straight():
+    # rotating the whole image does not change 2D angles: a real squat still counts, a stand still does not
+    def rot(lm, deg):
+        t = math.radians(deg)
+        return [(0.5 + (x - 0.5) * math.cos(t) - (y - 0.5) * math.sin(t),
+                 0.5 + (x - 0.5) * math.sin(t) + (y - 0.5) * math.cos(t), v) for x, y, v in lm]
+    c = Counter()
+    for a in rep() * 3:
+        c.update(rot(pose(a, 0), 20))
+    assert c.reps == 3, c.reps
+    c = Counter()
+    for k in range(200):  # standing still while the camera tilts back and forth
+        c.update(rot(pose(175, 0), 25 * math.sin(k / 5)))
+    assert c.reps == 0, c.reps
 
 
 def test_bent_knee_without_hip_drop_does_not_count():
