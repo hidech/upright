@@ -9,11 +9,11 @@ A siren you can't sleep through, a code you have to read, **5 squats counted on 
 and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or uploaded.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-FFD166?labelColor=0B1024)](LICENSE)
-![macOS 13+](https://img.shields.io/badge/macOS-13%2B-FF7A3D?labelColor=0B1024)
+![macOS 13+, tested on 27](https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20tested%20on%2027-FF7A3D?labelColor=0B1024)
 ![MediaPipe Pose](https://img.shields.io/badge/pose-MediaPipe-c9c2e0?labelColor=0B1024)
 ![Tests](https://img.shields.io/badge/e2e-silent%2C%20no%20camera-8BD3A0?labelColor=0B1024)
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [The science](#the-science-and-its-limits) · [Español](README.es.md)
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [What works today](#what-works-today) · [The science](#the-science-and-its-limits) · [Help](#getting-help) · [Español](README.es.md)
 
 <img src="assets/social-preview.png" width="760" alt="upright: 520 Hz siren, type the code, 5 squats on camera, still awake?">
 
@@ -46,9 +46,19 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
 - **Puts things back**: restores the exact volume and mute state you had. If the output is headphones or Bluetooth it switches to the built-in speakers while ringing (needs `brew install switchaudio-osx`; without it, it only logs a warning) and switches back at the end.
 - **Backup alarms**: schedule 7:00, 7:05 and 7:10. Once you finish the routine, the later ones stay silent that day.
 
+## What works today
+
+| | Status |
+|---|---|
+| macOS 27 on Apple Silicon | **Tested** (installed on the author's Mac; 18-scenario silent e2e suite) |
+| macOS 13-26, Intel Macs | Should work (the apps declare macOS 13.0 as minimum) but **not tested** |
+| Blocking Shut Down / Restart / Log Out from the Apple menu | Tested against the quit request they send, not by shutting a Mac down in CI |
+| Powering **on** from a full shut down (`pmset repeat wakeorpoweron`) | Not dependable on recent Apple silicon (mixed reports); waking from sleep is |
+| Linux, Windows | Not supported (launchd, `say`, AppleScript) |
+
 ## Quickstart
 
-Requirements: macOS 13+, `ffmpeg` (`brew install ffmpeg`), Xcode Command Line Tools (`xcode-select --install`), Python 3.10+ ([uv](https://docs.astral.sh/uv/) recommended).
+Requirements: macOS 13+ (only tested on macOS 27 on Apple Silicon), `ffmpeg` (`brew install ffmpeg`), Xcode Command Line Tools (`xcode-select --install`), Python 3.10+ ([uv](https://docs.astral.sh/uv/) recommended).
 
 ```bash
 git clone https://github.com/hidech/upright && cd upright
@@ -108,7 +118,7 @@ What upright is built on (findings as reported in each paper's abstract or text)
 
 - **Low-pitched square waves wake people better.** In 39 young adults in deep sleep, 400 and 520 Hz square waves woke people at lower volumes than pure tones, "whoop" sweeps or white noise ([Bruck, Ball, Thomas & Rouillard, 2009, *J Sleep Res*](https://europepmc.org/article/MED/19302343)). In 38 hard-of-hearing adults, the 520 Hz square wave woke 92% at 75 dBA vs 56% for a 3100 Hz alarm ([Bruck & Thomas, 2009, *Ear Hear*](https://europepmc.org/article/MED/19125029)).
 - **A voice works as well as a tone.** In 150 adults woken from deep sleep, voice alarms woke them as fast as the low-pitched tone ([Smith, Kistamgari & Splaingard, 2020, *Inj Epidemiol*](https://europepmc.org/article/MED/33040736)).
-- **Sleep inertia is real and lasts.** Grogginess after waking usually takes ~15-30 min to clear ([Hilditch & McHill, 2019, *Nat Sci Sleep*](https://pmc.ncbi.nlm.nih.gov/articles/PMC6710480)).
+- **Sleep inertia is real and lasts.** The review describes a "relatively rapid recovery" in the first 15-30 min after waking, with impairment during that window ([Hilditch & McHill, 2019, *Nat Sci Sleep*](https://pmc.ncbi.nlm.nih.gov/articles/PMC6710480)).
 - **Moving helps more than thinking.** In a randomized trial with 42 people, 5 minutes of breathing plus muscular exercises reduced sleep inertia over the first 20 minutes, more consistently than cognitive stimulation ([Beauchamps et al., 2026, *Front Physiol*](https://europepmc.org/article/MED/42707609)).
 
 What we **don't** know, honestly:
@@ -138,9 +148,16 @@ What we **don't** know, honestly:
 - [ ] More languages for the voice lines
 - [ ] Optional streak and wake-time chart from the log
 
+## Getting help
+
+- **It did not ring, or it rang when it should not:** open an [issue](https://github.com/hidech/upright/issues) with your macOS version, your Mac model and the last lines of `~/.local/state/upright/log.txt`.
+- **Squats not counted:** say where the camera was and how far you stood; the log has one line per attempt.
+
 ## Contributing
 
-Issues and PRs welcome. Run `tests/e2e.sh` before opening a PR: it is silent, so you can run it anywhere, even next to someone sleeping.
+Issues and PRs welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and run `tests/e2e.sh` before opening a PR: it is silent, so you can run it anywhere, even next to someone sleeping.
+
+If upright got you out of bed, a star helps other people find it.
 
 ## License
 

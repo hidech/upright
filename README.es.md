@@ -8,7 +8,7 @@
 Una sirena imposible de ignorar, un código que tienes que leer, **5 sentadillas contadas con la cámara**
 y un "¿sigues despierto?" 5 minutos después. Todo local: no graba ni sube nada.
 
-[English](README.md) · [Instalación](#instalación) · [La ciencia](#la-ciencia-y-sus-límites)
+[English](README.md) · [Instalación](#instalación) · [Qué funciona hoy](#qué-funciona-hoy) · [La ciencia](#la-ciencia-y-sus-límites) · [Ayuda](#ayuda)
 
 </div>
 
@@ -31,9 +31,19 @@ y un "¿sigues despierto?" 5 minutos después. Todo local: no graba ni sube nada
 9. **Despierta la Mac**: `install.sh` programa `pmset repeat wakeorpoweron` 2 min antes de la primera alarma (pide tu contraseña) y mientras suena corre `caffeinate` para que la Mac y la pantalla no se duerman.
 10. **Deja todo como estaba**: restaura el volumen y el silencio que tenías. Si la salida son audífonos o Bluetooth, cambia a los parlantes internos mientras suena (requiere `brew install switchaudio-osx`; sin eso solo lo anota en el log) y al final vuelve a la salida anterior.
 
+## Qué funciona hoy
+
+| | Estado |
+|---|---|
+| macOS 27 con Apple Silicon | **Probado** (instalada en la Mac del autor; suite e2e silenciosa de 18 escenarios) |
+| macOS 13 a 26, Macs Intel | Debería funcionar (las apps declaran macOS 13.0 como mínimo) pero **sin probar** |
+| Bloquear Apagar / Reiniciar / Cerrar sesión desde el menú Apple | Probado contra la orden de salida que envían, no apagando una Mac de verdad en CI |
+| Encender desde apagado total (`pmset repeat wakeorpoweron`) | No es confiable en Apple silicon reciente (reportes mixtos); despertar del reposo sí |
+| Linux, Windows | No soportado (launchd, `say`, AppleScript) |
+
 ## Instalación
 
-Requisitos: macOS 13+, `ffmpeg` (`brew install ffmpeg`), herramientas de línea de comandos de Xcode (`xcode-select --install`) y Python 3.10+ ([uv](https://docs.astral.sh/uv/) recomendado).
+Requisitos: macOS 13+ (solo probado en macOS 27 con Apple Silicon), `ffmpeg` (`brew install ffmpeg`), herramientas de línea de comandos de Xcode (`xcode-select --install`) y Python 3.10+ ([uv](https://docs.astral.sh/uv/) recomendado).
 
 ```bash
 git clone https://github.com/hidech/upright && cd upright
@@ -52,7 +62,7 @@ Pruebas silenciosas (sin sonido, sin cámara, sin ventanas): `tests/e2e.sh` (18 
 
 - **Tonos graves de onda cuadrada despiertan mejor**: en 39 adultos jóvenes en sueño profundo, 400 y 520 Hz despertaron a menor volumen que tonos puros, sirenas "whoop" o ruido blanco ([Bruck y col., 2009](https://europepmc.org/article/MED/19302343)); en 38 adultos con pérdida auditiva, 520 Hz despertó al 92 % a 75 dBA vs 56 % una alarma de 3100 Hz ([Bruck y Thomas, 2009](https://europepmc.org/article/MED/19125029)).
 - **La voz funciona igual de rápido** que el tono grave en 150 adultos ([Smith y col., 2020](https://europepmc.org/article/MED/33040736)).
-- **La inercia del sueño** suele tardar ~15 a 30 min en irse ([Hilditch y McHill, 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6710480)).
+- **La inercia del sueño**: la revisión describe una "recuperación relativamente rápida" en los primeros 15 a 30 min tras despertar, con deterioro durante ese lapso ([Hilditch y McHill, 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6710480)).
 - **Moverse ayuda más que pensar**: en un ensayo con 42 personas, 5 min de respiración y ejercicios musculares redujeron la inercia en los primeros 20 min ([Beauchamps y col., 2026](https://europepmc.org/article/MED/42707609)).
 
 Lo que **no** se sabe: no encontramos ningún estudio que mida si las tareas para apagar la alarma evitan volver a dormirse; la evidencia del movimiento es un solo ensayo de 2026; y una revisión sistemática no encontró evidencia suficiente para elegir un tipo de alarma ([McFarlane y col., 2020](https://europepmc.org/article/MED/33118526)). Si seguido no recuerdas haber apagado alarmas, coméntalo con un médico.
@@ -67,6 +77,17 @@ Lo que **no** se sabe: no encontramos ningún estudio que mida si las tareas par
   - **Reposo** desde el menú Apple o cerrando la tapa no se bloquea; la sirena sigue al despertar.
 - **No verificado en todas las versiones**: el guardián se probó contra el pedido de cierre que manda Apagar (macOS responde "User canceled"), no apagando una Mac de verdad. Para comprobarlo en la tuya: `zsh upright.sh 120` y, mientras suena, menú Apple > Apagar: debe cancelarse y el log dice `guard: blocked a shut down`. Encender una Mac **apagada** con `pmset repeat wakeorpoweron` tiene reportes mixtos de usuarios en Apple silicon recientes (algunos dicen que no enciende); despertar del reposo sí es lo confiable.
 - Igual, quien de verdad quiera, puede salirse: es un compromiso contigo, no una cárcel.
+
+## Ayuda
+
+- **No sonó, o sonó cuando no debía:** abre un [issue](https://github.com/hidech/upright/issues) con tu versión de macOS, el modelo de tu Mac y las últimas líneas de `~/.local/state/upright/log.txt`.
+- **No cuenta las sentadillas:** cuenta dónde estaba la cámara y a qué distancia te paraste; el log tiene una línea por intento.
+
+## Contribuir
+
+Issues y PRs son bienvenidos. Lee [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés) y corre `tests/e2e.sh` antes de abrir un PR: es silencioso.
+
+Si upright te sacó de la cama, una estrella ayuda a que otros lo encuentren.
 
 ## Licencia
 
