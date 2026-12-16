@@ -36,7 +36,7 @@ y un "¿sigues despierto?" 5 minutos después. Todo local: no graba ni sube nada
 Requisitos: macOS 13+, `ffmpeg` (`brew install ffmpeg`), herramientas de línea de comandos de Xcode (`xcode-select --install`) y Python 3.10+ ([uv](https://docs.astral.sh/uv/) recomendado).
 
 ```bash
-git clone https://github.com/isjunrod/upright && cd upright
+git clone https://github.com/hidech/upright && cd upright
 ./install.sh
 ```
 

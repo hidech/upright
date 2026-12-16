@@ -51,7 +51,7 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
 Requirements: macOS 13+, `ffmpeg` (`brew install ffmpeg`), Xcode Command Line Tools (`xcode-select --install`), Python 3.10+ ([uv](https://docs.astral.sh/uv/) recommended).
 
 ```bash
-git clone https://github.com/isjunrod/upright && cd upright
+git clone https://github.com/hidech/upright && cd upright
 ./install.sh                    # venv + MediaPipe + pose model + sounds + camera app + config + schedule
 ```
 
