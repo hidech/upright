@@ -423,10 +423,8 @@ fi
 LISTEN_APP=$R/build/UprightListen.app
 LISTEN_LANG=en-US; [[ $LANGUAGE == es ]] && LISTEN_LANG=es-MX
 LISTEN_OK=
-if [[ $SIL != 1 && -z $UPRIGHT_FAKE_CAM && -x $LISTEN_APP/Contents/MacOS/UprightListen ]]; then
-  /usr/bin/open -n -W --stdout $D/listen.status --stderr /dev/null $LISTEN_APP --args --status --lang $LISTEN_LANG 2>/dev/null
-  if grep -q "mic=authorized speech=authorized ondevice=yes" $D/listen.status 2>/dev/null; then LISTEN_OK=1; fi
-fi
+# (no permission check here: it would delay the siren. voice_setup.sh leaves $D/voice.on when it worked)
+[[ $SIL != 1 && -z $UPRIGHT_FAKE_CAM && -f $D/voice.on && -x $LISTEN_APP/Contents/MacOS/UprightListen ]] && LISTEN_OK=1
 
 # ---------------- stage 1: siren + 6-digit code
 log "start (pid $$${UPRIGHT_LAUNCHD:+, launchd}; voice input $([[ -n $LISTEN_OK ]] && print on || print off))"

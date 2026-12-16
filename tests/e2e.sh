@@ -120,7 +120,7 @@ env -i HOME=$HOME PATH=/usr/bin:/bin UPRIGHT_CONFIG=$T/conf_monday UPRIGHT_SILEN
 if [[ ! -f $d/log.txt ]]; then print "OK    window_day (silent on a day off)"; else print "FAIL  window_day"; fails=$((fails+1)); fi
 # 17) shut down to escape, back on at 09:10, logs in -> RunAtLoad rings (not done today)
 run login_after_shutdown "NONE,NONE,NONE,NONE" UPRIGHT_CONFIG=$T/conf_sched UPRIGHT_LAUNCHD=1 UPRIGHT_NOW=09:10 UPRIGHT_TOTAL=4
-check login_after_shutdown no "start \(pid [0-9]+, launchd\)"
+check login_after_shutdown no "start \(pid [0-9]+, launchd"
 # 18) armed 20 min before: the guard runs, refuses a quit (the same Apple Event a Shut Down sends), then it
 #     rings, and the guard is gone when the alarm ends. Silent, but this one does start the (invisible) guard.
 G=$R/build/UprightGuard.app/Contents/MacOS/UprightGuard

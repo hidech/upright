@@ -96,6 +96,7 @@ class Coach:
         self.said_key = None     # last situation spoken about
         self.said_at = -1e9
         self.last_text = None
+        self.said_text_at = {}   # sentence -> when it was last said (no repeats within `remind`)
         self.text = ""           # current instruction (shown on screen)
         self.min_angle = None    # deepest knee angle since the last rep (for "go lower")
         self.stats = {"nobody": 0, "full": 0, "partial": 0, "frames": 0}
@@ -130,9 +131,10 @@ class Coach:
         if now - self.key_since < self.settle:
             return None
         if key != self.said_key or now - self.said_at >= self.remind:
-            if text == self.last_text and now - self.said_at < self.remind * 2:
+            if now - self.said_text_at.get(text, -1e9) < self.remind:
                 return None
             self.said_key, self.said_at, self.last_text = key, now, text
+            self.said_text_at[text] = now
             if key == "shallow":
                 self.min_angle = None  # judge the next attempts fresh
             return text
@@ -167,6 +169,36 @@ class Coach:
         return framing(parts, self.lang)[1]
 
 
+def bring_to_front(level=3):
+    """Put this process's windows above everything (NSFloatingWindowLevel = 3) and activate it.
+    OpenCV's WND_PROP_TOPMOST does nothing on macOS, so this talks to AppKit through the ObjC runtime
+    (no PyObjC needed). Returns the window levels, [] if it could not."""
+    import ctypes
+    import ctypes.util
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+
+    def msg(obj, sel, *args, restype=ctypes.c_void_p, argtypes=()):
+        f = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(("objc_msgSend", objc))
+        return f(obj, objc.sel_registerName(sel), *args)
+
+    app = msg(objc.objc_getClass(b"NSApplication"), b"sharedApplication")
+    if not app:
+        return []
+    msg(app, b"activateIgnoringOtherApps:", True, restype=None, argtypes=(ctypes.c_bool,))
+    wins = msg(app, b"windows")
+    levels = []
+    for i in range(msg(wins, b"count", restype=ctypes.c_ulong)):
+        w = msg(wins, b"objectAtIndex:", i, argtypes=(ctypes.c_ulong,))
+        msg(w, b"setLevel:", level, restype=None, argtypes=(ctypes.c_long,))
+        msg(w, b"orderFrontRegardless", restype=None)
+        levels.append(msg(w, b"level", restype=ctypes.c_long))
+    return levels
+
+
 class Preview:
     """Live camera window. Never raises: if the window cannot be shown, it just turns itself off."""
 
@@ -178,6 +210,7 @@ class Preview:
         self.snap_dir = snapshot_dir
         self.snap_every = snapshot_every
         self.snap_at = 0.0
+        self.fronted = 0.0
         try:
             import cv2
             self.cv2 = cv2
@@ -238,6 +271,15 @@ class Preview:
                             (255, 255, 255), 2, cv2.LINE_AA)
             cv2.imshow(self.title, img)
             cv2.waitKey(1)
+            if time.monotonic() - self.fronted > 10:  # on top at once, and again if something covered it
+                self.fronted = time.monotonic()
+                try:
+                    lv = bring_to_front()
+                    if self.fronted and not getattr(self, "_logged", False):
+                        print(f"[preview] on top (window levels {lv})", flush=True)
+                        self._logged = True
+                except Exception as e:
+                    print(f"[preview] could not bring it to the front: {e}", flush=True)
             now = time.monotonic()
             if self.snap_dir and now - self.snap_at >= self.snap_every:
                 self.snap_at = now

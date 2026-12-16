@@ -38,7 +38,10 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
 
 - **Siren**: alternates a 520 Hz square wave in the T3 pattern (ISO 8201) with a 200-1600 Hz warble, at full volume (unmuted), with a voice calling your name and telling you the time. Everything is in English by default, spoken by the most natural English voice installed (a Premium or Enhanced voice if you downloaded one, else Samantha); Spanish is one setting away (`LANGUAGE="es"`).
 - **Code**: a random 6-digit code in a dialog. The siren keeps going until you type it.
-- **Squats**: a tiny ad-hoc-signed helper app asks for camera permission once, then MediaPipe Pose tracks hips, knees and ankles. A rep counts only when **a knee is visible**, it bends below **100 degrees** while the hip drops, and you stand back up above **160 degrees**, with a minimum time down (0.4 s) and between reps (1.2 s). Half squats, a hip-only bob with the legs out of frame, tilting the camera, lifting one leg or a single noisy frame don't count. If it sees you but not your knees, the voice tells you to step back.
+- **Squats**: a tiny ad-hoc-signed helper app asks for camera permission once, then MediaPipe Pose tracks hips, knees and ankles. A rep counts only when **a knee is visible**, it bends below **100 degrees** while the hip drops, and you stand back up above **160 degrees**, with a minimum time down (0.4 s) and between reps (1.2 s). Half squats, a hip-only bob with the legs out of frame, tilting the camera, lifting one leg or a single noisy frame don't count.
+- **You see what it sees**: a big window opens on top with the live (mirrored) camera, your skeleton, `SQUATS 2 / 5`, the time left, a HEAD / SHOULDERS / HIPS / KNEES / FEET checklist and the current instruction. No new permission: it is the same frames the camera app already gets.
+- **Concrete feedback, not a loop**: the voice says what is actually wrong ("I can see your head and shoulders, but not your hips, knees and feet. Step back a bit more."), only when that changes (at most a reminder every 25 s), and "you're bending, but not deep enough" when you are in frame but the reps don't count. If an attempt fails it says why ("Most of the time I couldn't see your feet") before the siren comes back.
+- **Talk to it (optional, 100% local)**: ask "can you see me?", "how many?" or "how much time?" during the squats and it answers from what the camera sees. Speech is recognized on your Mac only (Apple's on-device recognition; it refuses to use the network). Off until you run `scripts/voice_setup.sh` once while awake and allow the microphone and speech recognition, so no permission prompt ever shows up at 7 a.m.
 - **No cheap way out**: covering the camera, closing the lid, leaving the frame or ignoring the permission prompt is **not** a camera failure: the siren comes back for a minute and it tries again, until the 30-minute cap.
 - **Plan B (harder than squats on purpose)**: only when the camera really can't work (no camera device, permission **denied**, MediaPipe broken: 2 hard failures), or after 4 attempts in which it saw you but did not count your squats. The siren keeps going while you type a new 8-digit code every minute, `PLAN_B_MINUTES` (10) times in a row; miss one and the count restarts. Five squats take ~30 seconds; plan B takes 10 minutes of siren.
 - **Shutting down is not a way out**: from 30 minutes before the first alarm until you finish, a tiny guard app (`Upright`, in the Dock) refuses to quit, so **Shut Down, Restart and Log Out from the Apple menu should be cancelled** (tested against the quit request they send; see Limitations to check it on your Mac). If you still power it off (holding the power button) and turn it back on, it **rings again as soon as you log in**, until `RING_UNTIL` (12:00) if you are not done today. See [Limitations](#limitations) for what software cannot block.
@@ -67,7 +70,7 @@ git clone https://github.com/hidech/upright && cd upright
 
 Then edit `~/.config/upright/config` (your name, language, voice, times) and re-run `./install.sh --schedule`.
 
-**Give it the camera permission tonight, not at 7 a.m.:** run `scripts/camera_test.sh` (silent: no siren, no voice). macOS asks "Upright Squats would like to access the camera": click **Allow**, then do 2 squats. Re-running `./install.sh` does not rebuild the camera app unless its sources changed, so the permission stays valid.
+**Give it the camera permission tonight, not at 7 a.m.:** run `scripts/camera_test.sh` (silent: no siren, no voice; it opens the live camera window so you can check the framing). macOS asks "Upright Squats would like to access the camera": click **Allow**, then do 2 squats. Re-running `./install.sh` does not rebuild the camera app unless its sources changed, so the permission stays valid.
 Try the whole thing once before trusting it: `zsh upright.sh 120` (it **will** ring, capped at 120 s).
 
 ```bash
@@ -100,7 +103,7 @@ Log: `~/.local/state/upright/log.txt` (when you typed the code, each squat attem
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q tests/      # squat counter on synthetic poses (no camera)
+.venv/bin/python -m pytest -q tests/      # squat counter, coach and voice questions (no camera, no mic)
 tests/e2e.sh                              # 18 end-to-end scenarios, fully SILENT
 ```
 
