@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>UprightListen</string>
+<key>CFBundleIdentifier</key><string>io.github.isjunrod.upright.listen</string>
+<key>CFBundleName</key><string>Upright Listen</string>
+<key>CFBundleDisplayName</key><string>Upright Listen</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>LSUIElement</key><true/>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSMicrophoneUsageDescription</key><string>Upright listens while you do the squats so you can ask "can you see me?". Speech is recognized on this Mac; nothing is recorded or sent anywhere.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Upright recognizes what you say on this Mac (on-device only) to answer questions like "can you see me?" during the squats.</string>
+</dict></plist>

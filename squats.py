@@ -190,15 +190,22 @@ class Voice:
         self.voice = voice
         self.proc = None
 
-    def say(self, text, wait=False):
+    def busy(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def say(self, text, wait=False, priority=False):
+        """Never blocks the camera loop: if something is still being said, a normal message is skipped
+        (returns False) and a priority one (the squat count) cuts it off."""
         if self.silent:
             print(f"[voice, silent] {text}", flush=True)
-            return
-        try:
-            if self.proc is not None and self.proc.poll() is None:
-                self.proc.wait(timeout=6)
-        except Exception:
-            pass
+            return True
+        if self.busy():
+            if not priority:
+                return False
+            try:
+                self.proc.terminate()
+            except Exception:
+                pass
         try:
             cmd = ["/usr/bin/say", "-r", "190", text]
             if self.voice:
@@ -208,6 +215,7 @@ class Voice:
                 self.proc.wait(timeout=20)
         except Exception as e:
             print(f"[voice] error: {e}", flush=True)
+        return True
 
 
 # ---------------------------------------------------------------- capture
@@ -278,6 +286,59 @@ class Capture:
             pass
 
 
+class Ears:
+    """Reads what you said from the file UprightListen (on-device speech recognition) appends to.
+    Ignores what is heard while upright itself is speaking (and right after), so it never answers itself."""
+    TRIGGERS = ("see me", "see my", "you see", "can you see", "am i", "how many", "how much", "count", "time",
+                "left", "hello", "upright", "me ves", "ves", "cuántas", "cuantas", "llevo", "tiempo", "hola")
+
+    def __init__(self, path):
+        self.path = path
+        self.pos = 0
+        self.quiet_until = 0.0
+        try:
+            self.pos = os.path.getsize(path)  # only what is said from now on
+        except OSError:
+            pass
+
+    def mute(self, voice, tail=1.5):
+        self.quiet_until = time.monotonic() + tail
+        self.voice = voice
+
+    def questions(self, voice):
+        try:
+            with open(self.path, "r", encoding="utf-8", errors="replace") as f:
+                f.seek(self.pos)
+                data = f.read()
+                self.pos = f.tell()
+        except OSError:
+            return []
+        if not data:
+            return []
+        if voice.busy() or time.monotonic() < self.quiet_until:
+            if voice.busy():
+                self.quiet_until = time.monotonic() + 1.5
+            return []  # probably our own voice
+        out = []
+        for line in data.splitlines():
+            q = line.strip().lower()
+            if q and any(t in q for t in self.TRIGGERS):
+                out.append(line.strip())
+        return out[-1:]
+
+
+def lid_closed():
+    """True if the MacBook lid is closed (then the camera gives an I/O error, not a hard failure)."""
+    if os.environ.get("UPRIGHT_FAKE_LID") in ("closed", "open"):
+        return os.environ["UPRIGHT_FAKE_LID"] == "closed"
+    try:
+        out = subprocess.run(["/usr/sbin/ioreg", "-r", "-k", "AppleClamshellState", "-d", "4"],
+                             capture_output=True, text=True, timeout=5).stdout
+        return '"AppleClamshellState" = Yes' in out
+    except Exception:
+        return False
+
+
 def open_pose(model):
     import mediapipe as mp
     from mediapipe.tasks.python import BaseOptions, vision
@@ -306,6 +367,9 @@ def run(args):
     try:
         # open the camera: try modes until the first frame arrives
         first = None
+        if not args.video and lid_closed():
+            res.update(code=5, reason="the lid is closed (no camera): soft failure, retry")
+            return res
         modes = [0] if args.video else [0, 1, 2]
         for mode in modes:
             cap = Capture(ffmpeg, args.width, args.height, args.fps, video=args.video, real_time=args.real_time,
@@ -328,10 +392,17 @@ def run(args):
                 res["code"] = 5
                 break
         if first is None:
+            if not args.video and lid_closed():  # closed while trying: not a broken camera
+                res.update(code=5, reason="the lid is closed (no camera): soft failure, retry")
             return res
 
         import numpy as np
+        from coach import Coach, Preview, visible_parts
         counter = Counter(fps=args.fps)
+        coach = Coach(lang=args.lang)
+        preview = Preview(snapshot_dir=args.snapshot_dir) if args.preview else None
+        ears = Ears(args.listen) if args.listen else None
+        heard, heard_until = None, 0.0
         start = time.monotonic()
         last_with_pose = start
         last_warning = start
@@ -389,24 +460,47 @@ def run(args):
             if trace:
                 trace.write(f"{ts/1000:.2f},{n},{int(bool(u.get('pose')))},{u.get('ang','')},{u.get('drop','')},"
                             f"{u.get('state','')},{counter.reps}\n")
+            parts = visible_parts(lm)
+            tip = coach.update(parts, u.get("ang"), counter.reps, args.goal)
             if new:
+                coach.on_rep()
                 print(f"squat {counter.reps} (t={ts/1000:.1f}s)", flush=True)
                 if counter.reps <= len(words):
-                    voice.say(words[counter.reps - 1] + (DONE_WORD.get(args.lang, "") if counter.reps >= args.goal else ""))
+                    voice.say(words[counter.reps - 1] + (DONE_WORD.get(args.lang, "") if counter.reps >= args.goal else ""),
+                              priority=True)
                 if counter.reps >= args.goal:
                     res.update(code=0, reason=f"{counter.reps} squats")
+                    if preview:
+                        preview.show(arr, lm, parts, counter.reps, args.goal, args.limit - (time.monotonic() - start),
+                                     "Done!" if args.lang != "es" else "Listo")
                     break
-            if not args.video and time.monotonic() - last_warning > 15:
-                if time.monotonic() - last_with_pose > 8:
-                    voice.say(NOT_SEEN.get(args.lang, NOT_SEEN["en"]))
-                    last_warning = time.monotonic()
-                elif time.monotonic() - last_with_knees > 8:
-                    voice.say(NO_KNEES.get(args.lang, NO_KNEES["en"]))
-                    last_warning = time.monotonic()
+            elif tip:
+                print(f"coach: {tip}", flush=True)
+                if not voice.say(tip):
+                    coach.said_key = None  # was busy speaking: try again on a later frame
+                else:
+                    ears and ears.mute(voice)
+            if ears:
+                for q in ears.questions(voice):
+                    left_s = int(args.limit - (time.monotonic() - start))
+                    reply = coach.answer(q, parts, counter.reps, args.goal) or (
+                        f"{left_s} seconds left." if args.lang != "es" else f"Quedan {left_s} segundos.")
+                    print(f'heard: "{q}" -> {reply}', flush=True)
+                    voice.say(reply, priority=True)
+                    ears.mute(voice)
+                    heard, heard_until = q, time.monotonic() + 5
+            if preview:
+                preview.show(arr, lm, parts, counter.reps, args.goal, args.limit - (time.monotonic() - start), coach.text,
+                             listening=bool(ears), heard=heard if time.monotonic() < heard_until else None)
         if trace:
             trace.close()
         res["reps"] = counter.reps
         res["frames"] = n
+        res["frames_full_body"] = coach.stats["full"]
+        if res.get("code") != 0:
+            res["feedback"] = coach.summary(counter.reps, args.goal)
+        if preview:
+            preview.close()
     except Exception as e:
         res.update(code=3, reason=f"error: {type(e).__name__}: {e}")
     finally:
@@ -436,6 +530,9 @@ def main():
     ap.add_argument("--lang", default="en", choices=sorted(WORDS))
     ap.add_argument("--voice", default=None, help="macOS voice for counting (say -v '?')")
     ap.add_argument("--silent", action="store_true")
+    ap.add_argument("--preview", action="store_true", help="show the live camera window (skeleton, count, tips)")
+    ap.add_argument("--snapshot-dir", default=None, help="with --preview: save the window as PNG every 5 s")
+    ap.add_argument("--listen", default=None, help="file UprightListen appends what you say to (voice questions)")
     ap.add_argument("--use-3d", action="store_true",
                     help="knee angle from world landmarks (worse in tests: standing reads ~155, not ~175)")
     args = ap.parse_args()
