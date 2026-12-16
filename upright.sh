@@ -130,7 +130,12 @@ fi
 # (Premium, then Enhanced, then the classic natural ones), never the system default: that one may
 # speak another language. Download better ones in System Settings > Accessibility > Spoken Content.
 VOICES=$(say -v '?' 2>/dev/null | sed -E 's/^(.+[^ ]) +([a-z]{2}_[A-Z]{2}) +#.*/\1|\2/')
-if [[ -n $VOICE ]] && ! print -r -- $VOICES | cut -d'|' -f1 | grep -qxF -- "$VOICE"; then VOICE=; fi
+# accept the full name ("Samantha (English (US))") or the short one say also takes ("Samantha")
+if [[ -n $VOICE ]]; then
+  V=$(print -r -- $VOICES | cut -d'|' -f1 | grep -F -x -- "$VOICE" | head -1)
+  [[ -z $V ]] && V=$(print -r -- $VOICES | cut -d'|' -f1 | while read -r n; do [[ $n == "$VOICE ("* ]] && { print -r -- $n; break; }; done)
+  VOICE=$V
+fi
 if [[ -z $VOICE ]]; then
   if [[ $LANGUAGE == es ]]; then
     PREFS=('\(Premium\)\|es_MX' '\(Enhanced\)\|es_MX' '^Paulina' '\(Premium\)\|es_' '\(Enhanced\)\|es_' '^M[oó]nica' '\|es_')
@@ -273,7 +278,7 @@ run_camera() {
   opid=$!
   local cap=$((SECONDS + T_PERMISSION + lim + 40))
   (( cap > END )) && cap=$END
-  while [[ ! -s $res ]] && kill -0 $opid 2>/dev/null && (( SECONDS < cap )); do sleep 1; done
+  while [[ ! -s $res ]] && kill -0 $opid 2>/dev/null && (( SECONDS < cap )); do sleep 1; start_guard; done
   sleep 1
   if [[ ! -s $res ]]; then
     local lp=$(cat $res.pid 2>/dev/null)
@@ -363,7 +368,8 @@ still_awake() {
   if (( max_wait < 1 )); then log "no time left for 'still awake?': skipped"; return 0; fi
   (( wait_s > max_wait )) && wait_s=$max_wait
   log "waiting $wait_s s before 'still awake?'"
-  sleep $wait_s
+  local until_s=$((SECONDS+wait_s))
+  while (( SECONDS < until_s )); do sleep 1; start_guard; done
   local c4=$(rand 1000 9999)
   vol 70
   speak "$L_AWAKE_SAY"
@@ -394,6 +400,7 @@ trap 'cleanup; exit 1' INT TERM HUP
 # ---------------- stage 0 (launchd, before the first alarm): armed, shut down blocked, wait
 if [[ -n $ARMED_UNTIL ]]; then
   start_guard
+  [[ $SIL != 1 ]] && caffeinate -i -w $$ &>/dev/null &   # no idle sleep while armed
   log "armed: rings at $ARMED_UNTIL"
   T_RING=$(date -j -f "%F %H:%M:%S" "$TODAY $ARMED_UNTIL:00" +%s)
   [[ -n $UPRIGHT_T_ARMED ]] && T_RING=$(( $(date +%s) + UPRIGHT_T_ARMED ))
