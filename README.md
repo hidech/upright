@@ -51,7 +51,7 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
 | | Status |
 |---|---|
 | macOS 27 on Apple Silicon | **Tested** (installed on the author's Mac; 18-scenario silent e2e suite) |
-| macOS 13-26, Intel Macs | Should work (the apps declare macOS 13.0 as minimum) but **not tested** |
+| macOS 13, 14, 15 and 26; Intel Macs | **Not tested** (the apps declare macOS 13.0 as their minimum) |
 | Blocking Shut Down / Restart / Log Out from the Apple menu | Tested against the quit request they send, not by shutting a Mac down in CI |
 | Powering **on** from a full shut down (`pmset repeat wakeorpoweron`) | Not dependable on recent Apple silicon (mixed reports); waking from sleep is |
 | Linux, Windows | Not supported (launchd, `say`, AppleScript) |

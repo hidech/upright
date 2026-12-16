@@ -36,7 +36,7 @@ y un "¿sigues despierto?" 5 minutos después. Todo local: no graba ni sube nada
 | | Estado |
 |---|---|
 | macOS 27 con Apple Silicon | **Probado** (instalada en la Mac del autor; suite e2e silenciosa de 18 escenarios) |
-| macOS 13 a 26, Macs Intel | Debería funcionar (las apps declaran macOS 13.0 como mínimo) pero **sin probar** |
+| macOS 13, 14, 15 y 26; Macs Intel | **Sin probar** (las apps declaran macOS 13.0 como mínimo) |
 | Bloquear Apagar / Reiniciar / Cerrar sesión desde el menú Apple | Probado contra la orden de salida que envían, no apagando una Mac de verdad en CI |
 | Encender desde apagado total (`pmset repeat wakeorpoweron`) | No es confiable en Apple silicon reciente (reportes mixtos); despertar del reposo sí |
 | Linux, Windows | No soportado (launchd, `say`, AppleScript) |
