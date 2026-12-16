@@ -39,7 +39,7 @@ run() {
 
 # 1) happy path: code, 5 squats (real video, real time), answers "still awake?"
 run happy "CODE,CODE" UPRIGHT_FAKE_CAM=$SQ UPRIGHT_T_SQUATS=60
-check happy yes "attempt 1: rc=0"
+check happy yes "attempt 1: rc=0" "guard"   # silent runs never start the shut-down guard
 # 2) no camera at all (ffmpeg cannot open it) twice -> plan B: 2 codes in a row (shortened) -> done
 run broken_camera "CODE,CODE,CODE,CODE" UPRIGHT_FAKE_CAM=/does/not/exist.mp4 UPRIGHT_T_SQUATS=20
 check broken_camera yes "plan B solved"
@@ -95,6 +95,57 @@ env -i HOME=$HOME PATH=/usr/bin:/bin UPRIGHT_CONFIG=/dev/null UPRIGHT_SILENT=1 U
 sleep 4; kill -9 $(cat $d/pid) 2>/dev/null; sleep 3
 n1=$(wc -l < $d/answers); sleep 4; n2=$(wc -l < $d/answers)
 if (( n1 == n2 )); then print "OK    killed (no orphan dialog loop after kill -9)"; else print "FAIL  killed ($n1 -> $n2 answers consumed after the kill)"; fails=$((fails+1)); fi
+# ---- launchd window (UPRIGHT_LAUNCHD=1: calendar, RunAtLoad at login / reboot / install)
+cat > $T/conf_sched <<'CF'
+DAYS="1 2 3 4 5 6 7"
+TIMES="07:30 07:35 07:40"
+GUARD_MINUTES=30
+RING_UNTIL=12:00
+CF
+quiet() { # name, extra env...: launchd start that must do NOTHING (no log, no pid)
+  local n=$1; shift; local d=$T/$n; mkdir -p $d
+  env -i HOME=$HOME PATH=/usr/bin:/bin UPRIGHT_CONFIG=$T/conf_sched UPRIGHT_SILENT=1 UPRIGHT_STATE=$d UPRIGHT_LAUNCHD=1 "$@" \
+    $T/with_timeout 10 /bin/zsh $A > $d/output.txt 2>&1
+  if [[ ! -f $d/log.txt && ! -f $d/pid ]]; then print "OK    $n (silent: outside the window)"; else print "FAIL  $n"; fails=$((fails+1)); cat $d/log.txt 2>/dev/null; fi
+}
+# 14) loaded at night (login / install at 03:00): nothing
+quiet window_night UPRIGHT_NOW=03:00
+# 15) after RING_UNTIL: nothing
+quiet window_late UPRIGHT_NOW=12:00
+# 16) a day not in DAYS: nothing
+print 'DAYS="1"\nTIMES="07:30"' > $T/conf_monday
+d=$T/window_day; mkdir -p $d
+env -i HOME=$HOME PATH=/usr/bin:/bin UPRIGHT_CONFIG=$T/conf_monday UPRIGHT_SILENT=1 UPRIGHT_STATE=$d UPRIGHT_LAUNCHD=1 \
+  UPRIGHT_NOW=07:30 UPRIGHT_WEEKDAY=2 $T/with_timeout 10 /bin/zsh $A > $d/output.txt 2>&1
+if [[ ! -f $d/log.txt ]]; then print "OK    window_day (silent on a day off)"; else print "FAIL  window_day"; fails=$((fails+1)); fi
+# 17) shut down to escape, back on at 09:10, logs in -> RunAtLoad rings (not done today)
+run login_after_shutdown "NONE,NONE,NONE,NONE" UPRIGHT_CONFIG=$T/conf_sched UPRIGHT_LAUNCHD=1 UPRIGHT_NOW=09:10 UPRIGHT_TOTAL=4
+check login_after_shutdown no "start \(pid [0-9]+, launchd\)"
+# 18) armed 20 min before: the guard runs, refuses a quit (the same Apple Event a Shut Down sends), then it
+#     rings, and the guard is gone when the alarm ends. Silent, but this one does start the (invisible) guard.
+G=$R/build/UprightGuard.app/Contents/MacOS/UprightGuard
+if [[ -x $G ]]; then
+  d=$T/armed; mkdir -p $d; print -l NONE NONE NONE NONE > $d/answers
+  env -i HOME=$HOME PATH=/usr/bin:/bin UPRIGHT_CONFIG=$T/conf_sched UPRIGHT_SILENT=1 UPRIGHT_STATE=$d UPRIGHT_FAKE_DIALOG=$d/answers \
+    UPRIGHT_LAUNCHD=1 UPRIGHT_NOW=07:10 UPRIGHT_T_ARMED=8 UPRIGHT_TOTAL=4 UPRIGHT_T_AFPLAY=1 UPRIGHT_GUARD_TEST=1 \
+    $T/with_timeout 40 /bin/zsh $A > $d/output.txt 2>&1 &
+  BG=$!
+  for i in {1..20}; do grep -q "guard: on" $d/log.txt 2>/dev/null && break; sleep 0.5; done
+  gp=$(pgrep -f "UprightGuard --pid $(cat $d/pid 2>/dev/null) ")
+  q=$(osascript -e 'tell application id "io.github.isjunrod.upright.guard" to quit' 2>&1)
+  wait $BG; sleep 3
+  ok=1
+  grep -q "armed: rings at 07:30" $d/log.txt || ok=0
+  grep -q "guard: blocked a quit request" $d/log.txt || ok=0
+  [[ $q == *-128* ]] || ok=0                      # "User canceled": the quit was refused
+  grep -q "start (pid" $d/log.txt || ok=0
+  [[ -n $gp ]] && kill -0 $gp 2>/dev/null && ok=0  # the guard never outlives the alarm
+  [[ -f $d/pid ]] && ok=0
+  if (( ok )); then print "OK    armed (guard blocks quit/shut down, then rings, then goes away)"
+  else print "FAIL  armed (quit answer: $q)"; fails=$((fails+1)); sed 's/^/        /' $d/log.txt; fi
+else
+  print "SKIP  armed (no build/UprightGuard.app: run ./install.sh)"
+fi
 print "logs: $T"
 print "fails: $fails"
 exit $fails

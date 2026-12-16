@@ -36,11 +36,12 @@ and a "still awake?" check 5 minutes later. Runs locally. Nothing is recorded or
             (later alarms stay silent)
 ```
 
-- **Siren**: alternates a 520 Hz square wave in the T3 pattern (ISO 8201) with a 200-1600 Hz warble, at full volume (unmuted), with a voice calling your name and telling you the time.
+- **Siren**: alternates a 520 Hz square wave in the T3 pattern (ISO 8201) with a 200-1600 Hz warble, at full volume (unmuted), with a voice calling your name and telling you the time. Everything is in English by default, spoken by the most natural English voice installed (a Premium or Enhanced voice if you downloaded one, else Samantha); Spanish is one setting away (`LANGUAGE="es"`).
 - **Code**: a random 6-digit code in a dialog. The siren keeps going until you type it.
 - **Squats**: a tiny ad-hoc-signed helper app asks for camera permission once, then MediaPipe Pose tracks hips, knees and ankles. A rep counts only when **a knee is visible**, it bends below **100 degrees** while the hip drops, and you stand back up above **160 degrees**, with a minimum time down (0.4 s) and between reps (1.2 s). Half squats, a hip-only bob with the legs out of frame, tilting the camera, lifting one leg or a single noisy frame don't count. If it sees you but not your knees, the voice tells you to step back.
 - **No cheap way out**: covering the camera, closing the lid, leaving the frame or ignoring the permission prompt is **not** a camera failure: the siren comes back for a minute and it tries again, until the 30-minute cap.
 - **Plan B (harder than squats on purpose)**: only when the camera really can't work (no camera device, permission **denied**, MediaPipe broken: 2 hard failures), or after 4 attempts in which it saw you but did not count your squats. The siren keeps going while you type a new 8-digit code every minute, `PLAN_B_MINUTES` (10) times in a row; miss one and the count restarts. Five squats take ~30 seconds; plan B takes 10 minutes of siren.
+- **Shutting down is not a way out**: from 30 minutes before the first alarm until you finish, a tiny guard app (`Upright`, in the Dock) refuses to quit, so **Shut Down, Restart and Log Out from the Apple menu are cancelled**. If you still power it off (holding the power button) and turn it back on, it **rings again as soon as you log in**, until `RING_UNTIL` (12:00) if you are not done today. See [Limitations](#limitations) for what software cannot block.
 - **Wakes a sleeping Mac**: `install.sh` sets `pmset repeat wakeorpoweron` 2 minutes before your first alarm (asks for your password), and while ringing upright runs `caffeinate` so the Mac and the screen stay awake.
 - **Puts things back**: restores the exact volume and mute state you had. If the output is headphones or Bluetooth it switches to the built-in speakers while ringing (needs `brew install switchaudio-osx`; without it, it only logs a warning) and switches back at the end.
 - **Backup alarms**: schedule 7:00, 7:05 and 7:10. Once you finish the routine, the later ones stay silent that day.
@@ -62,6 +63,7 @@ Try the whole thing once before trusting it: `zsh upright.sh 120` (it **will** r
 ```bash
 ./install.sh --no-schedule      # install without loading the LaunchAgent
 ./install.sh --wake             # only (re)set the daily wake: sudo pmset repeat wakeorpoweron MTWRF 06:58:00
+                                # (every day: DAYS="1 2 3 4 5 6 7" -> MTWRFSU)
 ./uninstall.sh                  # remove the schedule (keeps your config and log)
 ```
 
@@ -73,13 +75,15 @@ Try the whole thing once before trusting it: `zsh upright.sh 120` (it **will** r
 |---|---|---|
 | `NAME` | empty | Your name, said by the voice |
 | `LANGUAGE` | `en` | `en` or `es` |
-| `VOICE` | system default | Any `say -v '?'` voice (Spanish defaults to Paulina if installed) |
+| `VOICE` | best installed | Any `say -v '?'` voice. Empty = the most natural installed voice of `LANGUAGE` (Premium, Enhanced, then Samantha / Paulina). Get better ones in System Settings > Accessibility > Spoken Content > System voice > Manage Voices |
 | `MORNING_NOTE` | empty | A sentence said after the time, e.g. "Standup is at nine." |
 | `SQUATS` | `5` | Squats needed |
 | `PLAN_B_MINUTES` | `10` | Plan B length: one code per minute, this many in a row |
 | `RESTORE_VOLUME` | `60` | Volume at the end only if the previous one could not be read |
 | `CAMERA` | built-in | Camera name as ffmpeg sees it; never picks an iPhone Continuity Camera by accident |
-| `DAYS` / `TIMES` | `1 2 3 4 5` / `07:00 07:05 07:10` | Schedule (1 = Monday) |
+| `DAYS` / `TIMES` | `1 2 3 4 5` / `07:00 07:05 07:10` | Schedule (1 = Monday ... 7 = Sunday; every day: `1 2 3 4 5 6 7`) |
+| `GUARD_MINUTES` | `30` | Shut Down / Restart / Log Out are blocked from this long before the first alarm |
+| `RING_UNTIL` | `12:00` | Turned the Mac off to escape? If you log in again before this time and are not done today, it rings |
 
 Log: `~/.local/state/upright/log.txt` (when you typed the code, each squat attempt, the "still awake?" answer).
 
@@ -87,14 +91,16 @@ Log: `~/.local/state/upright/log.txt` (when you typed the code, each squat attem
 
 ```bash
 .venv/bin/python -m pytest -q tests/      # squat counter on synthetic poses (no camera)
-tests/e2e.sh                              # 13 end-to-end scenarios, fully SILENT
+tests/e2e.sh                              # 18 end-to-end scenarios, fully SILENT
 ```
 
 The end-to-end suite never makes a sound, never opens the camera and never shows a dialog: a CC BY-SA video stands in for the camera
 (["Squat and Frontal Raise", Taco fleur, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Squat_and_Frontal_Raise.webm), downloaded by `tests/fetch_videos.sh`, not redistributed),
 and a file of scripted answers stands in for the dialogs. It covers: happy path, no camera -> plan B, standing without squatting -> plan B with a missed code that restarts the count,
 falling back asleep (in Spanish, with quotes in the name), never typing the code, already done today, a second instance, a stale pid reused by another process,
-the no-app fallback, the global time cap, a covered camera and an empty room (both retry and never reach plan B) and a `kill -9` (no orphan dialogs).
+the no-app fallback, the global time cap, a covered camera and an empty room (both retry and never reach plan B), a `kill -9` (no orphan dialogs),
+the launchd window (silent at night, after `RING_UNTIL` and on days off; rings at login after a shut down) and the armed guard
+(it refuses the same quit request a Shut Down sends, then rings, then goes away; this one starts the invisible guard app, still silent).
 
 ## The science (and its limits)
 
@@ -116,7 +122,13 @@ What we **don't** know, honestly:
 
 - **macOS only** (launchd, `say`, `afplay`, AppleScript dialogs, AVFoundation).
 - **The Mac has to wake up.** launchd runs a missed job when the Mac wakes, so `install.sh --wake` schedules a `pmset` wake 2 minutes earlier. Keep it plugged in. With the **lid closed** a MacBook may only do a dark wake and the camera sees nothing (that counts as covered: the siren keeps going). Put it across the room, lid open, so stopping it means getting up.
-- **Anyone can force-quit it** (or hold the power button). It is a commitment device, not a prison.
+- **What can NOT be blocked from software** (no app can, it is how macOS and the hardware work):
+  - **Holding the power button** forces a power-off in hardware. Apple documents it as the way to force a shut down. What upright does instead: it rings again at your next login (until `RING_UNTIL`).
+  - **Force Quit / `kill -9`** of the alarm and the guard together, `sudo shutdown` / `sudo halt` in a terminal, and pulling the plug on a desktop Mac. (If only the guard is force-quit, the alarm starts it again within seconds.)
+  - **FileVault**: if the Mac was off, nothing runs until you type your password at the login screen, so it rings after you log in, not before.
+  - **Sleep** from the Apple menu or by closing the lid is not blocked; `caffeinate` only prevents *idle* sleep. The siren continues when the Mac wakes.
+- **Not verified on every macOS version**: the guard was tested against the quit request a Shut Down sends (macOS answers "User canceled"), not by actually shutting a Mac down in CI. To check yours: `zsh upright.sh 120` and, while it rings, Apple menu > Shut Down: it should be cancelled and the log shows `guard: blocked a shut down`. Turning a Mac **on** with `pmset repeat wakeorpoweron` from a full shut down has mixed user reports on recent Apple silicon Macs (some say it does not power on); waking from sleep is the dependable part.
+- **Anyone determined can still get out** (see above). It is a commitment device, not a prison.
 - The squat counter was tuned on a handful of public videos and synthetic poses; unusual camera angles may need a step back so your whole body is visible.
 
 ## Roadmap

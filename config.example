@@ -4,7 +4,7 @@
 NAME=""
 # Voice language: en | es
 LANGUAGE="en"
-# macOS voice (list them with: say -v '?'). Empty = system default (es: Paulina if installed).
+# macOS voice (list them with: say -v '?'). Empty = the most natural installed voice of LANGUAGE.
 VOICE=""
 # Optional sentence said after the time once you typed the code, e.g. "Standup is at nine."
 MORNING_NOTE=""
@@ -24,3 +24,9 @@ RESTORE_VOLUME=60
 # Several times = backup alarms: once you finish the routine, the later ones stay silent that day.
 DAYS="1 2 3 4 5"
 TIMES="07:00 07:05 07:10"
+# Shut down / restart / log out from the Apple menu are blocked from this many minutes before the first
+# alarm until you finish (a hardware power-off by holding the power button can NOT be blocked).
+GUARD_MINUTES=30
+# If the Mac is shut down to escape and comes back (you log in) before this time, and you are not done
+# today, it rings again.
+RING_UNTIL="12:00"

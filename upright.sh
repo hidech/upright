@@ -25,14 +25,33 @@ CONF=${UPRIGHT_CONFIG:-$HOME/.config/upright/config}
 
 NAME=${NAME:-}                                      # your name, said by the voice (empty = none)
 LANGUAGE=${LANGUAGE:-en}                            # en | es
-VOICE=${VOICE:-}                                    # macOS voice (say -v '?'); empty = system default
+VOICE=${VOICE:-}                                    # macOS voice (say -v '?'); empty = best installed one
 MORNING_NOTE=${MORNING_NOTE:-}                      # optional line after the time, e.g. "Standup at nine."
 SQUATS=${SQUATS:-5}
 PLAN_B_MINUTES=${PLAN_B_MINUTES:-10}
+SCHED_DAYS=${DAYS:-1 2 3 4 5}                       # 1 = Monday ... 7 = Sunday
+SCHED_TIMES=${TIMES:-07:00 07:05 07:10}
+GUARD_MINUTES=${GUARD_MINUTES:-30}                  # shut down is blocked from this long before the first alarm
+RING_UNTIL=${RING_UNTIL:-12:00}                     # if the Mac comes back (login) before this and you are not done: it rings
+CAP=${UPRIGHT_TOTAL:-${1:-1800}}
 
 D=${UPRIGHT_STATE:-$HOME/.local/state/upright}; mkdir -p $D   # state: done, pid, ok, log.txt
 TODAY=$(date +%F)
 [[ "$(cat $D/done 2>/dev/null)" == $TODAY ]] && exit 0
+# Started by launchd (UPRIGHT_LAUNCHD=1 in the LaunchAgent): at the alarm times, GUARD_MINUTES before the
+# first one, and at load (login, reboot, install). It only acts inside today's window:
+#   first alarm - GUARD_MINUTES .. first alarm : "armed" (shut down blocked, waits, then rings)
+#   first alarm .. RING_UNTIL, not done today  : rings (so shutting the Mac down and back on does not help)
+# A manual run (zsh upright.sh 120) always rings.
+hm() { print $(( 10#${1%%:*} * 60 + 10#${1##*:} )); }
+ARMED_UNTIL=
+if [[ -n $UPRIGHT_LAUNCHD ]]; then
+  FIRST=${${(o)=SCHED_TIMES}[1]}
+  NOW_M=$(hm ${UPRIGHT_NOW:-$(date +%H:%M)})
+  (( ${${=SCHED_DAYS}[(Ie)${UPRIGHT_WEEKDAY:-$(date +%u)}]} )) || exit 0
+  (( NOW_M < $(hm $FIRST) - GUARD_MINUTES || NOW_M >= $(hm $RING_UNTIL) )) && exit 0
+  (( NOW_M < $(hm $FIRST) )) && ARMED_UNTIL=$FIRST
+fi
 # another run alive? (check it really is upright: after a kill -9 the pid may belong to something else)
 OLD=$(cat $D/pid 2>/dev/null)
 if [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && [[ "$(ps -p $OLD -o command= 2>/dev/null)" == *upright.sh* ]]; then exit 0; fi
@@ -51,7 +70,7 @@ T_SIREN=${UPRIGHT_T_SIREN:-60}        # siren between attempts
 T_AWAKE=${UPRIGHT_T_AWAKE:-300}       # wait before "Still awake?"
 T_ANSWER=${UPRIGHT_T_ANSWER:-60}      # seconds to answer "Still awake?"
 T_PERMISSION=${UPRIGHT_T_PERMISSION:-90}  # wait for the camera permission prompt (first run)
-END=$((SECONDS+${UPRIGHT_TOTAL:-${1:-1800}}))
+END=$((SECONDS+CAP))
 # dialogs left on screen by a run that was killed (kill -9 skips the cleanup): close them
 for p in $(cat $D/dialogs 2>/dev/null); do
   [[ "$(ps -p $p -o comm= 2>/dev/null)" == *osascript* ]] && kill $p 2>/dev/null
@@ -60,7 +79,7 @@ done
 
 # ---------------------------------------------------------------- strings
 if [[ $LANGUAGE == es ]]; then
-  DAYS=(lunes martes miércoles jueves viernes sábado domingo)
+  DAYNAMES=(lunes martes miércoles jueves viernes sábado domingo)
   N=${NAME:+$NAME, }
   L_WAKE_DLG="DESPIERTA${NAME:+ ${(U)NAME}}\n\nEscribe este código para apagar:\n\n"
   L_WAKE_SAY="${N}párate ya y muévete. Abre la tapa y escribe el código."
@@ -82,9 +101,9 @@ if [[ $LANGUAGE == es ]]; then
   T_ALARM="ALARMA"; T_PLANB="ALARMA - PLAN B"
   time_said() { local h=$(date +%-H) m=$(date +%-M)
     if (( m == 0 )); then print "Son las $h en punto"; elif (( m == 30 )); then print "Son las $h y media"; else print "Son las $h y $m"; fi; }
-  date_said() { print "del ${DAYS[$(date +%u)]} $(date +%-d)"; }
+  date_said() { print "del ${DAYNAMES[$(date +%u)]} $(date +%-d)"; }
 else
-  DAYS=(Monday Tuesday Wednesday Thursday Friday Saturday Sunday)
+  DAYNAMES=(Monday Tuesday Wednesday Thursday Friday Saturday Sunday)
   N=${NAME:+$NAME, }
   L_WAKE_DLG="WAKE UP${NAME:+ ${(U)NAME}}\n\nType this code to stop the siren:\n\n"
   L_WAKE_SAY="${N}get up and move. Open the lid and type the code."
@@ -105,11 +124,24 @@ else
   L_DONE="All done${NAME:+, $NAME}. Have a good day."
   T_ALARM="ALARM"; T_PLANB="ALARM - PLAN B"
   time_said() { print "It is $(date +%-I:%M)" | sed 's/:00$/ o clock/'; }
-  date_said() { print "on ${DAYS[$(date +%u)]} the $(date +%-d)"; }
+  date_said() { print "on ${DAYNAMES[$(date +%u)]} the $(date +%-d)"; }
 fi
-# pick the voice: config VOICE, else Paulina for Spanish, else the system default; only if installed
-if [[ -z $VOICE && $LANGUAGE == es ]]; then VOICE=Paulina; fi
-if [[ -n $VOICE ]] && ! say -v '?' 2>/dev/null | grep -q "^$VOICE "; then VOICE=; fi
+# pick the voice: config VOICE if installed, else the most natural installed voice of the language
+# (Premium, then Enhanced, then the classic natural ones), never the system default: that one may
+# speak another language. Download better ones in System Settings > Accessibility > Spoken Content.
+VOICES=$(say -v '?' 2>/dev/null | sed -E 's/^(.+[^ ]) +([a-z]{2}_[A-Z]{2}) +#.*/\1|\2/')
+if [[ -n $VOICE ]] && ! print -r -- $VOICES | cut -d'|' -f1 | grep -qxF -- "$VOICE"; then VOICE=; fi
+if [[ -z $VOICE ]]; then
+  if [[ $LANGUAGE == es ]]; then
+    PREFS=('\(Premium\)\|es_MX' '\(Enhanced\)\|es_MX' '^Paulina' '\(Premium\)\|es_' '\(Enhanced\)\|es_' '^M[oó]nica' '\|es_')
+  else
+    PREFS=('\(Premium\)\|en_US' '\(Enhanced\)\|en_US' '\(Premium\)\|en_' '\(Enhanced\)\|en_' '^Samantha' '^Daniel' '^Karen' '^Moira')
+  fi
+  for p in $PREFS; do
+    VOICE=$(print -r -- $VOICES | grep -E -- "$p" | head -1 | cut -d'|' -f1)
+    [[ -n $VOICE ]] && break
+  done
+fi
 
 # ---------------------------------------------------------------- helpers
 log() { print -r -- "$(date '+%F %T') $*" >> $LOG; [[ $SIL == 1 ]] && print -r -- "[log] $*"; }
@@ -153,6 +185,7 @@ restore_output() {
 }
 siren() {
   NSIR=$((NSIR+1))
+  start_guard
   local f=$S_WARBLE
   (( NSIR % 2 == 0 )) && [[ -s $S_T3 ]] && f=$S_T3
   if [[ $SIL == 1 ]]; then print "[silent] siren ${f:t}"; sleep ${UPRIGHT_T_AFPLAY:-1}; return; fi
@@ -164,6 +197,22 @@ speak() {
 }
 left() { print $((END-SECONDS)); }
 rand() { jot -r 1 $1 $2; }
+
+# shut-down guard (build/UprightGuard.app): a tiny app that refuses to quit while this process lives, so
+# Shut Down / Restart / Log Out from the Apple menu is cancelled. Restarted if someone quits it by force.
+GUARD_BIN=${UPRIGHT_GUARD_BIN:-$R/build/UprightGuard.app/Contents/MacOS/UprightGuard}
+GUARD_PID=
+start_guard() {
+  [[ $SIL == 1 && -z $UPRIGHT_GUARD_TEST ]] && return
+  [[ -n $GUARD_PID ]] && kill -0 $GUARD_PID 2>/dev/null && return
+  if [[ ! -x $GUARD_BIN ]]; then
+    [[ -z $GUARD_WARNED ]] && log "WARNING: no build/UprightGuard.app (run ./install.sh): shutting down is not blocked"
+    GUARD_WARNED=1; return
+  fi
+  [[ -n $GUARD_PID ]] && log "guard was gone (force quit?): starting it again"
+  $GUARD_BIN --pid $MAIN --log $LOG >/dev/null 2>&1 &
+  GUARD_PID=$!
+}
 
 # dialog TEXT TITLE SECONDS [RIGHT_ANSWER (tests only)] -> prints what was typed
 dialog() {
@@ -336,13 +385,25 @@ cleanup() {
   [[ -n $p && "$(ps -p $p -o comm= 2>/dev/null)" == *UprightSquats* ]] && kill -TERM $p 2>/dev/null
   restore_volume
   restore_output
+  [[ -n $GUARD_PID ]] && kill $GUARD_PID 2>/dev/null
   rm -f $D/pid
 }
 trap cleanup EXIT
 trap 'cleanup; exit 1' INT TERM HUP
 
+# ---------------- stage 0 (launchd, before the first alarm): armed, shut down blocked, wait
+if [[ -n $ARMED_UNTIL ]]; then
+  start_guard
+  log "armed: rings at $ARMED_UNTIL"
+  T_RING=$(date -j -f "%F %H:%M:%S" "$TODAY $ARMED_UNTIL:00" +%s)
+  [[ -n $UPRIGHT_T_ARMED ]] && T_RING=$(( $(date +%s) + UPRIGHT_T_ARMED ))
+  while (( $(date +%s) < T_RING )); do sleep 2; start_guard; done   # wall clock: survives a sleeping Mac
+  END=$((SECONDS+CAP))
+fi
+
 # ---------------- stage 1: siren + 6-digit code
-log "start (pid $$)"
+log "start (pid $$${UPRIGHT_LAUNCHD:+, launchd})"
+start_guard
 # keep the Mac (and the screen) awake while the alarm runs, even if it was woken by pmset
 [[ $SIL != 1 ]] && caffeinate -disu -w $$ &>/dev/null &
 save_volume

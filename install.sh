@@ -1,6 +1,6 @@
 #!/bin/zsh
 # upright installer (macOS 13+, Apple Silicon or Intel).
-#   ./install.sh               venv + MediaPipe + pose model + sounds + camera app + config + LaunchAgent
+#   ./install.sh               venv + MediaPipe + pose model + sounds + camera app + guard app + config + LaunchAgent
 #   ./install.sh --no-schedule everything except loading the LaunchAgent (prints it instead)
 #   ./install.sh --schedule    only (re)write and load the LaunchAgent from your config
 #   ./install.sh --wake        only set the daily wake (pmset repeat, asks for your password)
@@ -15,10 +15,15 @@ CONF=${UPRIGHT_CONFIG:-$HOME/.config/upright/config}
 STATE=${UPRIGHT_STATE:-$HOME/.local/state/upright}
 MODE=${1:-all}
 
+# One LaunchAgent: it fires at every alarm time, GUARD_MINUTES before the first one ("armed": shut down
+# blocked) and at load (login / reboot / install: upright.sh itself decides whether it is inside today's window).
 write_plist() {
   source $CONF
-  local entries="" d t
-  for d in ${=DAYS}; do for t in ${=TIMES}; do
+  local entries="" d t first=${${(o)=TIMES}[1]}
+  local am=$(( 10#${first%%:*} * 60 + 10#${first##*:} - ${GUARD_MINUTES:-30} ))
+  (( am < 0 )) && am=0
+  local arm=$(printf '%02d:%02d' $((am/60)) $((am%60)))
+  for d in ${=DAYS}; do for t in $arm ${=TIMES}; do
     entries+="<dict><key>Weekday</key><integer>$d</integer><key>Hour</key><integer>$((10#${t%%:*}))</integer><key>Minute</key><integer>$((10#${t##*:}))</integer></dict>"
   done; done
   cat <<PL
@@ -27,6 +32,8 @@ write_plist() {
 <plist version="1.0"><dict>
 <key>Label</key><string>$LABEL</string>
 <key>ProgramArguments</key><array><string>/bin/zsh</string><string>$R/upright.sh</string></array>
+<key>EnvironmentVariables</key><dict><key>UPRIGHT_LAUNCHD</key><string>1</string></dict>
+<key>RunAtLoad</key><true/>
 <key>StartCalendarInterval</key><array>$entries</array>
 <key>StandardOutPath</key><string>$STATE/launchd.out.log</string>
 <key>StandardErrorPath</key><string>$STATE/launchd.err.log</string>
@@ -41,7 +48,7 @@ schedule() {
   launchctl bootout gui/$(id -u)/$LABEL 2>/dev/null || true
   launchctl bootstrap gui/$(id -u) $PLIST
   source $CONF
-  echo "Scheduled: days [$DAYS] at [$TIMES]  ($PLIST)"
+  echo "Scheduled: days [$DAYS] at [$TIMES], shut down blocked from ${GUARD_MINUTES:-30} min before  ($PLIST)"
 }
 
 # pmset: wake the Mac 2 minutes before the first alarm (a sleeping Mac does not run LaunchAgents).
@@ -97,6 +104,19 @@ else
   codesign --force --sign - $A >/dev/null 2>&1 || echo "  (ad-hoc codesign failed; the app may still work)"
   echo $H > build/.launcher.sha256
   echo "  built (macOS will ask for the camera permission once: run scripts/camera_test.sh)"
+fi
+echo "==> Shut-down guard (build/UprightGuard.app: blocks Shut Down / Restart / Log Out while the alarm is on)"
+G=build/UprightGuard.app
+HG=$(cat launcher/guard.m launcher/Guard-Info.plist | shasum -a 256 | cut -c1-64)
+if [[ -x $G/Contents/MacOS/UprightGuard && "$(cat build/.guard.sha256 2>/dev/null)" == $HG ]]; then
+  echo "  unchanged: kept"
+else
+  rm -rf $G; mkdir -p $G/Contents/MacOS
+  cp launcher/Guard-Info.plist $G/Contents/Info.plist
+  clang -fobjc-arc -O2 -framework AppKit launcher/guard.m -o $G/Contents/MacOS/UprightGuard
+  codesign --force --sign - $G >/dev/null 2>&1 || echo "  (ad-hoc codesign failed; the guard may still work)"
+  echo $HG > build/.guard.sha256
+  echo "  built"
 fi
 P=$(mktemp -d)/perm.json
 /usr/bin/open -n -W --stderr /dev/null $A --args $P --status-only 2>/dev/null || true

@@ -27,8 +27,9 @@ y un "¿sigues despierto?" 5 minutos después. Todo local: no graba ni sube nada
 5. **Plan B (a propósito más difícil que las sentadillas)**: solo si la cámara de verdad no puede funcionar (no hay cámara, permiso **denegado**, MediaPipe roto: 2 fallas duras) o tras 4 intentos en que te vio pero no contó tus sentadillas. La sirena sigue mientras escribes un código nuevo de 8 dígitos cada minuto, `PLAN_B_MINUTES` (10) veces seguidas; si fallas uno, se reinicia la cuenta. 5 sentadillas son ~30 s; el plan B son 10 min de sirena.
 6. **"¿Sigues despierto?"** a los 5 min (código de 4 dígitos, 60 s). Si no respondes: sirena y otra vez las sentadillas.
 7. **Alarmas de respaldo**: programa 7:00, 7:05 y 7:10; cuando terminas, las siguientes de ese día no suenan.
-8. **Despierta la Mac**: `install.sh` programa `pmset repeat wakeorpoweron` 2 min antes de la primera alarma (pide tu contraseña) y mientras suena corre `caffeinate` para que la Mac y la pantalla no se duerman.
-9. **Deja todo como estaba**: restaura el volumen y el silencio que tenías. Si la salida son audífonos o Bluetooth, cambia a los parlantes internos mientras suena (requiere `brew install switchaudio-osx`; sin eso solo lo anota en el log) y al final vuelve a la salida anterior.
+8. **Apagar no sirve para escapar**: desde 30 min antes de la primera alarma hasta que terminas, una mini app (`Upright`, en el Dock) se niega a cerrarse, así que **Apagar, Reiniciar y Cerrar sesión del menú Apple se cancelan**. Si igual la apagas (manteniendo el botón de encendido) y la vuelves a prender, **suena otra vez apenas inicias sesión**, hasta `RING_UNTIL` (12:00) si no terminaste hoy. Lo que el software no puede bloquear está en [Límites](#límites).
+9. **Despierta la Mac**: `install.sh` programa `pmset repeat wakeorpoweron` 2 min antes de la primera alarma (pide tu contraseña) y mientras suena corre `caffeinate` para que la Mac y la pantalla no se duerman.
+10. **Deja todo como estaba**: restaura el volumen y el silencio que tenías. Si la salida son audífonos o Bluetooth, cambia a los parlantes internos mientras suena (requiere `brew install switchaudio-osx`; sin eso solo lo anota en el log) y al final vuelve a la salida anterior.
 
 ## Instalación
 
@@ -39,13 +40,13 @@ git clone https://github.com/isjunrod/upright && cd upright
 ./install.sh
 ```
 
-Luego edita `~/.config/upright/config`: pon `LANGUAGE="es"`, tu nombre (`NAME`), una frase opcional (`MORNING_NOTE`, p. ej. "Hoy toca gimnasio") y los horarios (`DAYS`, `TIMES`). Después corre `./install.sh --schedule`.
+Luego edita `~/.config/upright/config`: por defecto todo está en inglés; para español pon `LANGUAGE="es"` (usa la voz más natural instalada: Premium o Enhanced si bajaste una, si no Paulina). Pon tu nombre (`NAME`), una frase opcional (`MORNING_NOTE`, p. ej. "Hoy toca gimnasio") y los horarios (`DAYS`, `TIMES`; todos los días: `DAYS="1 2 3 4 5 6 7"`). Opcionales: `GUARD_MINUTES` (30: desde cuánto antes se bloquea el apagado) y `RING_UNTIL` (12:00: hasta qué hora vuelve a sonar si apagaste la Mac y vuelves a entrar). Después corre `./install.sh --schedule`.
 **Da el permiso de cámara hoy, no a las 7 a. m.:** corre `scripts/camera_test.sh` (en silencio: sin sirena ni voz). macOS pregunta si "Upright Squats" puede usar la cámara: pulsa **Permitir** y haz 2 sentadillas. Volver a correr `./install.sh` no recompila la app de cámara si no cambió, así que el permiso se mantiene.
 Pruébala completa antes de confiar en ella: `zsh upright.sh 120` (**va a sonar**, tope de 120 s).
 
-Despertar programado: `./install.sh --wake` (o directamente `sudo pmset repeat wakeorpoweron MTWRF 06:58:00` con tu hora menos 2 min). `pmset` guarda un solo despertar repetido para toda la Mac: reemplaza cualquier otro. Para quitarlo: `sudo pmset repeat cancel`.
+Despertar programado: `./install.sh --wake` (o directamente `sudo pmset repeat wakeorpoweron MTWRF 06:58:00` con tu hora menos 2 min; todos los días: `MTWRFSU`). `pmset` guarda un solo despertar repetido para toda la Mac: reemplaza cualquier otro. Para quitarlo: `sudo pmset repeat cancel`.
 
-Pruebas silenciosas (sin sonido, sin cámara, sin ventanas): `tests/e2e.sh`.
+Pruebas silenciosas (sin sonido, sin cámara, sin ventanas): `tests/e2e.sh` (18 escenarios).
 
 ## La ciencia (y sus límites)
 
@@ -59,7 +60,13 @@ Lo que **no** se sabe: no encontramos ningún estudio que mida si las tareas par
 ## Límites
 
 - Solo macOS. La Mac tiene que despertar: usa `./install.sh --wake` y déjala enchufada. Con la **tapa cerrada** puede despertar sin pantalla y la cámara no ve nada (cuenta como tapada: la sirena sigue). Déjala lejos de la cama y con la tapa abierta.
-- Se puede forzar el cierre: es un compromiso contigo, no una cárcel.
+- **Lo que ningún software puede bloquear**:
+  - **Mantener presionado el botón de encendido** apaga la Mac por hardware (Apple lo indica como la forma de forzar el apagado). Lo que hace upright: vuelve a sonar en tu próximo inicio de sesión (hasta `RING_UNTIL`).
+  - **Forzar salida / `kill -9`** de la alarma y del guardián a la vez, `sudo shutdown` en una terminal, o desenchufar una Mac de escritorio. (Si solo cierras el guardián a la fuerza, la alarma lo vuelve a abrir en segundos.)
+  - **FileVault**: si la Mac estaba apagada, nada corre hasta que escribes tu clave al iniciar sesión.
+  - **Reposo** desde el menú Apple o cerrando la tapa no se bloquea; la sirena sigue al despertar.
+- **No verificado en todas las versiones**: el guardián se probó contra el pedido de cierre que manda Apagar (macOS responde "User canceled"), no apagando una Mac de verdad. Para comprobarlo en la tuya: `zsh upright.sh 120` y, mientras suena, menú Apple > Apagar: debe cancelarse y el log dice `guard: blocked a shut down`. Encender una Mac **apagada** con `pmset repeat wakeorpoweron` tiene reportes mixtos de usuarios en Apple silicon recientes (algunos dicen que no enciende); despertar del reposo sí es lo confiable.
+- Igual, quien de verdad quiera, puede salirse: es un compromiso contigo, no una cárcel.
 
 ## Licencia
 
