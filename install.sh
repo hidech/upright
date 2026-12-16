@@ -118,6 +118,20 @@ else
   echo $HG > build/.guard.sha256
   echo "  built"
 fi
+echo "==> Voice input (build/UprightListen.app: on-device speech recognition, off until scripts/voice_setup.sh)"
+L=build/UprightListen.app
+HL=$(cat launcher/listen.m launcher/Listen-Info.plist | shasum -a 256 | cut -c1-64)
+if [[ -x $L/Contents/MacOS/UprightListen && "$(cat build/.listen.sha256 2>/dev/null)" == $HL ]]; then
+  echo "  unchanged: kept (the microphone / speech permissions you gave stay valid)"
+else
+  rm -rf $L; mkdir -p $L/Contents/MacOS
+  cp launcher/Listen-Info.plist $L/Contents/Info.plist
+  clang -fobjc-arc -O2 -Wno-deprecated-declarations -framework Foundation -framework AVFoundation -framework Speech \
+    launcher/listen.m -o $L/Contents/MacOS/UprightListen
+  codesign --force --sign - $L >/dev/null 2>&1 || echo "  (ad-hoc codesign failed)"
+  echo $HL > build/.listen.sha256
+  echo "  built (turn it on once, awake: scripts/voice_setup.sh)"
+fi
 P=$(mktemp -d)/perm.json
 /usr/bin/open -n -W --stderr /dev/null $A --args $P --status-only 2>/dev/null || true
 echo "  $(plutil -extract reason raw -o - $P 2>/dev/null || echo "camera permission: unknown")"

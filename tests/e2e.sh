@@ -132,7 +132,10 @@ if [[ -x $G ]]; then
   BG=$!
   for i in {1..20}; do grep -q "guard: on" $d/log.txt 2>/dev/null && break; sleep 0.5; done
   gp=$(pgrep -f "UprightGuard --pid $(cat $d/pid 2>/dev/null) ")
-  q=$(osascript -e 'tell application id "io.github.isjunrod.upright.guard" to quit' 2>&1)
+  # in the background with a deadline: with the lid closed osascript has been seen hanging on exit
+  osascript -e 'tell application id "io.github.isjunrod.upright.guard" to quit' > $d/quit.txt 2>&1 &
+  QP=$!; for i in {1..20}; do kill -0 $QP 2>/dev/null || break; sleep 0.5; done
+  q=$(cat $d/quit.txt)
   wait $BG; sleep 3
   ok=1
   grep -q "armed: rings at 07:30" $d/log.txt || ok=0

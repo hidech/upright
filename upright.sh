@@ -88,7 +88,7 @@ if [[ $LANGUAGE == es ]]; then
   L_SQUAT_INTRO="Ahora párate frente a la cámara y haz $SQUATS sentadillas."
   L_SQUAT_HOWTO="Deja la laptop mirando hacia ti y aléjate dos pasos, que se te vea de cuerpo entero. Si aparece un aviso de cámara, pulsa Permitir."
   L_WELL_DONE="Bien hecho."
-  L_RETRY="No conté tus $SQUATS sentadillas. Vuelve la sirena un minuto y lo intentamos otra vez."
+  L_RETRY="Vuelve la sirena un minuto y lo intentamos otra vez."
   L_AGAIN="Otra vez: frente a la cámara, de cuerpo entero, $SQUATS sentadillas."
   L_PLANB_SAY="No pude usar la cámara. Plan B: la sirena sigue $PLAN_B_MINUTES minutos y cada minuto escribes un código nuevo. Si fallas uno, se reinicia."
   L_PLANB_DLG="PLAN B (sin cámara)\n\nCódigo NNN de $PLAN_B_MINUTES. Si no lo escribes a tiempo, vuelves a empezar.\n\n"
@@ -112,7 +112,7 @@ else
   L_SQUAT_INTRO="Now stand in front of the camera and do $SQUATS squats."
   L_SQUAT_HOWTO="Point the laptop at you and step back two steps so your whole body is visible. If a camera prompt appears, click Allow."
   L_WELL_DONE="Well done."
-  L_RETRY="I did not count $SQUATS squats. The siren comes back for a minute, then we try again."
+  L_RETRY="The siren comes back for a minute, then we try again."
   L_AGAIN="Again: in front of the camera, full body, $SQUATS squats."
   L_PLANB_SAY="I could not use the camera. Plan B: the siren keeps going for $PLAN_B_MINUTES minutes and every minute you type a new code. Miss one and it starts over."
   L_PLANB_DLG="PLAN B (no camera)\n\nCode NNN of $PLAN_B_MINUTES. Miss it and you start over.\n\n"
@@ -265,6 +265,10 @@ run_camera() {
   [[ $SIL == 1 ]] && args+=(--silent)
   [[ -n $VOICE ]] && args+=(--voice $VOICE)
   [[ -n $UPRIGHT_FAKE_CAM ]] && args+=(--video $UPRIGHT_FAKE_CAM --real-time)
+  # live camera window (you see yourself, the skeleton, the count and what to fix); never in the silent tests
+  [[ ( -z $UPRIGHT_FAKE_CAM && $SIL != 1 ) || -n $UPRIGHT_PREVIEW ]] && args+=(--preview)
+  [[ -n $UPRIGHT_SNAPSHOT_DIR ]] && args+=(--snapshot-dir $UPRIGHT_SNAPSHOT_DIR)
+  [[ -n $LISTEN_OK ]] && { : > $D/heard.txt; args+=(--listen $D/heard.txt); }
   local opid used
   if [[ -x $APP/Contents/MacOS/UprightSquats && -z $UPRIGHT_NO_APP ]]; then
     used=app
@@ -276,6 +280,9 @@ run_camera() {
     UPRIGHT_CAMERA="${CAMERA:-}" $PY $R/squats.py --result $res --first-frame 30 $args > $D/squats.out 2> $D/squats.err &
   fi
   opid=$!
+  # talk to it ("can you see me?"): on-device speech recognition, only if you enabled it (scripts/voice_setup.sh)
+  [[ -n $LISTEN_OK ]] && /usr/bin/open -n -g --stdout /dev/null --stderr $D/listen.err $LISTEN_APP \
+    --args --out $D/heard.txt --pid $opid --lang $LISTEN_LANG
   local cap=$((SECONDS + T_PERMISSION + lim + 40))
   (( cap > END )) && cap=$END
   while [[ ! -s $res ]] && kill -0 $opid 2>/dev/null && (( SECONDS < cap )); do sleep 1; start_guard; done
@@ -292,6 +299,7 @@ run_camera() {
   RC=$(plutil -extract code raw -o - $res 2>/dev/null)
   REASON=$(plutil -extract reason raw -o - $res 2>/dev/null)
   WITH_POSE=$(plutil -extract frames_with_pose raw -o - $res 2>/dev/null)
+  FEEDBACK=$(plutil -extract feedback raw -o - $res 2>/dev/null)
   case "$RC" in 0|2|3|4|5) ;; *) REASON="unreadable result: $(head -c 200 $res)"; RC=3;; esac
   REASON="$REASON [$used]"
 }
@@ -353,6 +361,8 @@ squat_stage() {
       plan_b; return $?
     fi
     (( SECONDS >= END )) && break
+    # what went wrong, concretely ("Most of the time I couldn't see your feet"), then the siren
+    [[ $RC == 2 && -n $FEEDBACK ]] && speak "$FEEDBACK"
     speak "$L_RETRY"
     siren_for $T_SIREN
     vol 80
@@ -408,8 +418,18 @@ if [[ -n $ARMED_UNTIL ]]; then
   END=$((SECONDS+CAP))
 fi
 
+# voice input (talk to upright during the squats): only if its permissions were already given, so no
+# permission prompt ever shows up at 7 a.m. Enable it once, awake: scripts/voice_setup.sh
+LISTEN_APP=$R/build/UprightListen.app
+LISTEN_LANG=en-US; [[ $LANGUAGE == es ]] && LISTEN_LANG=es-MX
+LISTEN_OK=
+if [[ $SIL != 1 && -z $UPRIGHT_FAKE_CAM && -x $LISTEN_APP/Contents/MacOS/UprightListen ]]; then
+  /usr/bin/open -n -W --stdout $D/listen.status --stderr /dev/null $LISTEN_APP --args --status --lang $LISTEN_LANG 2>/dev/null
+  if grep -q "mic=authorized speech=authorized ondevice=yes" $D/listen.status 2>/dev/null; then LISTEN_OK=1; fi
+fi
+
 # ---------------- stage 1: siren + 6-digit code
-log "start (pid $$${UPRIGHT_LAUNCHD:+, launchd})"
+log "start (pid $$${UPRIGHT_LAUNCHD:+, launchd}; voice input $([[ -n $LISTEN_OK ]] && print on || print off))"
 start_guard
 # keep the Mac (and the screen) awake while the alarm runs, even if it was woken by pmset
 [[ $SIL != 1 ]] && caffeinate -disu -w $$ &>/dev/null &
